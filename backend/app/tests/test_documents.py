@@ -30,8 +30,9 @@ def test_notes_pdf_upload_validation_and_deletion(client: TestClient):
         headers=headers,
         files={"file": ("bst_notes.pdf", pdf_bytes, "application/pdf")},
     )
-    assert res_pdf.status_code == 201, res_pdf.text
-    pdf_doc = res_pdf.json()
+    assert res_pdf.status_code == 202, res_pdf.text
+    assert res_pdf.json()["status"] == "pending"
+    pdf_doc = client.get(f"/api/documents/{res_pdf.json()['id']}", headers=headers).json()
     assert pdf_doc["status"] == "completed"
     assert pdf_doc["source_type"] == "pdf"
     assert pdf_doc["chunk_count"] >= 1
@@ -53,7 +54,8 @@ def test_notes_pdf_upload_validation_and_deletion(client: TestClient):
             )
         },
     )
-    assert res_txt.status_code == 201
+    assert res_txt.status_code == 202
+    res_txt = client.get(f"/api/documents/{res_txt.json()['id']}", headers=headers)
     assert res_txt.json()["status"] == "completed"
     assert res_txt.json()["source_type"] == "text"
 
@@ -121,8 +123,8 @@ def test_image_ocr_upload_when_tesseract_installed(client: TestClient):
         headers=headers,
         files={"file": ("dp_scan.png", buf.getvalue(), "image/png")},
     )
-    assert res.status_code == 201, res.text
-    doc = res.json()
+    assert res.status_code == 202, res.text
+    doc = client.get(f"/api/documents/{res.json()['id']}", headers=headers).json()
     assert doc["status"] == "completed"
     assert doc["source_type"] == "image"
     assert doc["metadata_json"]["ocr_used"] is True

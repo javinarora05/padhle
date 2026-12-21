@@ -134,7 +134,9 @@ class RevisionSchedulerService:
             return self.schedule_topic(user_id, topic_name, topic_id, due_in_days=due_days)
 
         # Pull review forward if mastery dropped
-        if mastery_score < 55.0 and _ensure_aware(existing.next_review_at) > now + timedelta(hours=12):
+        if mastery_score < 55.0 and _ensure_aware(existing.next_review_at) > now + timedelta(
+            hours=12
+        ):
             existing.next_review_at = now
             existing.status = "scheduled"
             return self.repo.save_item(existing)

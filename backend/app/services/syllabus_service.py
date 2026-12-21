@@ -89,7 +89,7 @@ class SyllabusService:
             doc_chunks = chunks_by_doc.get(doc.id, [])
             by_section: dict[str, list[DocumentChunk]] = defaultdict(list)
             for ch in doc_chunks:
-                sec = (ch.section_title or "").strip() or f"Section { (ch.chunk_index // 3) + 1 }"
+                sec = (ch.section_title or "").strip() or f"Section {(ch.chunk_index // 3) + 1}"
                 by_section[sec].append(ch)
 
             chapters: list[GeneratedTopicItem] = []
@@ -146,9 +146,7 @@ class SyllabusService:
             for idx, item in enumerate(items):
                 verified_cids = [cid for cid in item.source_chunk_ids if cid in valid_chunks]
                 doc_id = (
-                    valid_chunks[verified_cids[0]].document_id
-                    if verified_cids
-                    else default_doc_id
+                    valid_chunks[verified_cids[0]].document_id if verified_cids else default_doc_id
                 )
                 is_suggested = (not verified_cids) or (not item.is_supported_by_material)
                 node_type = item.node_type
@@ -190,7 +188,9 @@ class SyllabusService:
         )
         completed_docs = [d for d in docs if d.status == "completed"]
         if not completed_docs:
-            raise ValueError("No processed study materials found. Upload and process documents first.")
+            raise ValueError(
+                "No processed study materials found. Upload and process documents first."
+            )
 
         doc_ids = [d.id for d in completed_docs]
         chunks = self.doc_repo.get_chunks_for_user(user_id, document_ids=doc_ids, limit=80)

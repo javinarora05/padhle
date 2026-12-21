@@ -2,6 +2,27 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
+const pkgOf = (id: string) => id.match(/node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/)?.[1]?.replace('\\', '/')
+
+const REACT_CORE = new Set(['react', 'react-dom', 'scheduler', 'react-router', 'react-router-dom'])
+const CHART_DEPS = new Set([
+  'recharts',
+  'victory-vendor',
+  'decimal.js-light',
+  'eventemitter3',
+  'es-toolkit',
+  'immer',
+  'redux',
+  'redux-thunk',
+  'reselect',
+  '@reduxjs/toolkit',
+  'react-redux',
+  'react-is',
+  'use-sync-external-store',
+  'tiny-invariant',
+  'internmap',
+])
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
@@ -16,13 +37,21 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) {
-            return 'vendor-charts'
-          }
-          if (id.includes('node_modules/react')) {
-            return 'vendor-react'
-          }
+        // Rolldown groups: higher priority wins. Without disabling recursive dependency capture,
+        // the charts group would also swallow React, forcing recharts into the entry bundle.
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'vendor-react', test: (id: string) => REACT_CORE.has(pkgOf(id) ?? ''), priority: 20 },
+            {
+              name: 'vendor-charts',
+              test: (id: string) => {
+                const pkg = pkgOf(id)
+                return Boolean(pkg && (CHART_DEPS.has(pkg) || pkg.startsWith('d3-')))
+              },
+              priority: 10,
+            },
+          ],
         },
       },
     },

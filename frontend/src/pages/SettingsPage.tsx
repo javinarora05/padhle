@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cpu, Database, RefreshCw, Save, ShieldCheck } from 'lucide-react'
 import { AlertBanner, Badge, Button, Card, Input, Select, Skeleton } from '../components/ui'
-import { useAuth } from '../contexts/AuthContext'
-import { useTheme } from '../contexts/ThemeContext'
+import { useAuth } from '../contexts/useAuth'
+import { useTheme } from '../contexts/useTheme'
 import { api, ApiError } from '../services/api'
 
 export function SettingsPage() {
@@ -47,10 +47,10 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h2 className="text-2xl font-semibold tracking-tight text-[#161514] dark:text-[#F5F2EE]">
           Settings & Local AI Diagnostics
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <p className="text-sm text-[#6E6A66] dark:text-[#A39D96]">
           Configure local Ollama models, study goals, appearance, and inspect local privacy diagnostics.
         </p>
       </div>
@@ -62,12 +62,11 @@ export function SettingsPage() {
         />
       )}
 
-      {/* Local AI Diagnostics */}
-      <Card className="p-5">
+      <Card className="bg-[#F5EFEA]/75 p-5 dark:bg-[#1C1A17]">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            <Cpu className="h-4 w-4 text-[#161514] dark:text-[#F5F2EE]" />
+            <h3 className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
               Local AI & Infrastructure Status
             </h3>
           </div>
@@ -90,9 +89,9 @@ export function SettingsPage() {
             )}
 
             <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                <p className="text-slate-500">Ollama Inference</p>
-                <div className="mt-1 flex items-center gap-2">
+              <div className="rounded-2xl bg-white p-4 dark:bg-[#121110]">
+                <p className="text-[#6E6A66]">Ollama Inference</p>
+                <div className="mt-1.5 flex items-center gap-2">
                   <Badge variant={aiHealth.ollama_available ? 'success' : 'warning'}>
                     {aiHealth.ollama_available ? 'Connected' : 'Offline'}
                   </Badge>
@@ -100,17 +99,17 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                <p className="text-slate-500">Local Embeddings</p>
-                <p className="mt-1 font-mono font-medium text-slate-900 dark:text-slate-100">
+              <div className="rounded-2xl bg-white p-4 dark:bg-[#121110]">
+                <p className="text-[#6E6A66]">Local Embeddings</p>
+                <p className="mt-1.5 font-mono font-medium text-[#161514] dark:text-[#F5F2EE]">
                   {aiHealth.embedding_model} ({aiHealth.embedding_device})
                 </p>
-                <p className="text-[11px] text-slate-400">{aiHealth.embedding_backend}</p>
+                <p className="text-[11px] text-[#6E6A66]">{aiHealth.embedding_backend}</p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-                <p className="text-slate-500">Storage & OCR</p>
-                <div className="mt-1 flex flex-wrap items-center gap-2">
+              <div className="rounded-2xl bg-white p-4 dark:bg-[#121110]">
+                <p className="text-[#6E6A66]">Storage & OCR</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Badge variant="indigo">
                     <Database className="mr-1 h-3 w-3" />
                     {aiHealth.database_dialect}
@@ -126,21 +125,20 @@ export function SettingsPage() {
         )}
       </Card>
 
-      {/* Preferences Form */}
       <Card className="p-5">
-        <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">
+        <h3 className="mb-4 text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
           Student & Model Preferences
         </h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Full Name
             </label>
             <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Daily Study Goal (minutes)
             </label>
             <Input
@@ -153,7 +151,7 @@ export function SettingsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Preferred Ollama Model
             </label>
             {aiHealth && aiHealth.available_models.length > 0 ? (
@@ -178,19 +176,19 @@ export function SettingsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Interface Theme
             </label>
             <Select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark')}>
-              <option value="light">Light (Off-white)</option>
-              <option value="dark">Dark (Deep Navy)</option>
+              <option value="light">Light (Warm Cream)</option>
+              <option value="dark">Dark (Charcoal)</option>
             </Select>
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
-          <span className="flex items-center gap-1.5 text-xs text-slate-500">
-            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+        <div className="mt-5 flex items-center justify-between border-t border-[#ECE5DE] pt-4 dark:border-[#2C2824]">
+          <span className="flex items-center gap-1.5 text-xs text-[#6E6A66]">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
             Documents never leave your local machine
           </span>
           <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>

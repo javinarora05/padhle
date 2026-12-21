@@ -1,23 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { api, getStoredToken, setStoredToken } from '../services/api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, getStoredToken, setStoredToken, UNAUTHORIZED_EVENT } from '../services/api'
 import type { User } from '../types/api'
-
-interface AuthContextValue {
-  user: User | null
-  loading: boolean
-  login: (email: string, password: string) => Promise<void>
-  register: (email: string, fullName: string, password: string) => Promise<void>
-  logout: () => void
-  refreshUser: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
+import { AuthContext } from './useAuth'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken()))
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     const token = getStoredToken()
     if (!token) {
       setUser(null)
@@ -33,7 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     const token = getStoredToken()
@@ -58,6 +48,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  // Any API call that returns 401 (expired/revoked token) signs the user out globally;
+  // ProtectedRoute then redirects to /login.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null)
+      setLoading(false)
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [])
+
   const login = async (email: string, password: string) => {
     const res = await api.auth.login({ email, password })
     setStoredToken(res.access_token)
@@ -80,10 +81,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
-  return ctx
 }

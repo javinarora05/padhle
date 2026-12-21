@@ -36,21 +36,73 @@ export class ApiError extends Error {
   status: number
   constructor(message: string, status: number) {
     super(message)
+    this.name = 'ApiError'
     this.status = status
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Window event fired when the server rejects our token; AuthContext signs the user out. */
+export const UNAUTHORIZED_EVENT = 'padhle:unauthorized'
+
+export const DEFAULT_TIMEOUT_MS = 30_000
+/** Local LLM generation (tutor, practice, syllabus) can legitimately take minutes. */
+export const LLM_TIMEOUT_MS = 10 * 60_000
+/** Uploads and URL imports: transfer + enqueue only (processing happens in the background). */
+export const UPLOAD_TIMEOUT_MS = 2 * 60_000
+
+const AUTH_EXEMPT_PATHS = ['/api/auth/login', '/api/auth/register']
+
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number
+}
+
+function handleUnauthorized(path: string): void {
+  if (AUTH_EXEMPT_PATHS.some((p) => path.startsWith(p))) return
+  if (getStoredToken()) setStoredToken(null)
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+}
+
+async function rawFetch(path: string, init: RequestOptions = {}): Promise<Response> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...rest } = init
   const token = getStoredToken()
-  const headers = new Headers(init.headers)
+  const headers = new Headers(rest.headers)
   if (token) {
     headers.set('Authorization', `Bearer ${token}`)
   }
-  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (rest.body !== undefined && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
-  const res = await fetch(path, { ...init, headers })
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onExternalAbort = () => controller.abort()
+  externalSignal?.addEventListener('abort', onExternalAbort)
+
+  try {
+    const res = await fetch(path, { ...rest, headers, signal: controller.signal })
+    if (res.status === 401) handleUnauthorized(path)
+    return res
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        `The request took longer than ${Math.round(timeoutMs / 1000)}s and was cancelled. Please try again.`,
+        408
+      )
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError('Network error: could not reach the Padhle-Beta server.', 0)
+  } finally {
+    clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
+  }
+}
+
+async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const res = await rawFetch(path, init)
   if (res.status === 204) {
     return undefined as T
   }
@@ -63,10 +115,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    const detail =
-      typeof parsed === 'object' && parsed !== null && 'detail' in parsed
-        ? String((parsed as { detail: unknown }).detail)
-        : `Request failed (${res.status})`
+    let detail = `Request failed (${res.status})`
+    if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
+      const raw = (parsed as { detail: unknown }).detail
+      // FastAPI validation errors return an array of {msg, loc}
+      detail = Array.isArray(raw)
+        ? raw.map((d) => (d && typeof d === 'object' && 'msg' in d ? String(d.msg) : String(d))).join('; ')
+        : String(raw)
+    }
     throw new ApiError(detail, res.status)
   }
   return parsed as T
@@ -98,20 +154,29 @@ export const api = {
       const fd = new FormData()
       fd.append('file', file)
       if (title) fd.append('title', title)
-      return request<DocumentItem>('/api/documents/upload', { method: 'POST', body: fd })
+      return request<DocumentItem>('/api/documents/upload', {
+        method: 'POST',
+        body: fd,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+      })
     },
     createNotes: (payload: { title: string; content: string; source_type: 'notes' | 'text' }) =>
       request<DocumentItem>('/api/documents/notes', {
         method: 'POST',
         body: JSON.stringify(payload),
+        timeoutMs: UPLOAD_TIMEOUT_MS,
       }),
     importUrl: (payload: { title?: string; url: string }) =>
       request<DocumentItem>('/api/documents/url', {
         method: 'POST',
         body: JSON.stringify(payload),
+        timeoutMs: UPLOAD_TIMEOUT_MS,
       }),
     reprocess: (id: string) =>
-      request<DocumentItem>(`/api/documents/${id}/reprocess`, { method: 'POST' }),
+      request<DocumentItem>(`/api/documents/${id}/reprocess`, {
+        method: 'POST',
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+      }),
     remove: (id: string) => request<void>(`/api/documents/${id}`, { method: 'DELETE' }),
   },
 
@@ -120,7 +185,7 @@ export const api = {
     generate: (payload: { document_ids?: string[]; replace_existing?: boolean; model?: string }) =>
       request<{ generated_count: number; mode: string; model_used: string | null; tree: SyllabusNode[] }>(
         '/api/syllabus/generate',
-        { method: 'POST', body: JSON.stringify(payload) }
+        { method: 'POST', body: JSON.stringify(payload), timeoutMs: LLM_TIMEOUT_MS }
       ),
     createNode: (payload: {
       parent_id?: string | null
@@ -176,7 +241,7 @@ export const api = {
     ) =>
       request<{ user_message: ChatMessage; assistant_message: ChatMessage }>(
         `/api/tutor/sessions/${sessionId}/ask`,
-        { method: 'POST', body: JSON.stringify(payload) }
+        { method: 'POST', body: JSON.stringify(payload), timeoutMs: LLM_TIMEOUT_MS }
       ),
     deleteSession: (id: string) => request<void>(`/api/tutor/sessions/${id}`, { method: 'DELETE' }),
   },
@@ -194,6 +259,7 @@ export const api = {
       request<PracticeSessionDetail>('/api/practice/generate', {
         method: 'POST',
         body: JSON.stringify(payload),
+        timeoutMs: LLM_TIMEOUT_MS,
       }),
     getSession: (id: string) => request<PracticeSessionDetail>(`/api/practice/sessions/${id}`),
     submit: (
@@ -206,6 +272,7 @@ export const api = {
       request<PracticeSessionDetail>(`/api/practice/sessions/${id}/submit`, {
         method: 'POST',
         body: JSON.stringify(payload),
+        timeoutMs: LLM_TIMEOUT_MS,
       }),
   },
 
@@ -245,10 +312,7 @@ export const api = {
   resources: {
     studyPack: () => request<StudyPack>('/api/resources/study-pack'),
     exportMarkdown: async () => {
-      const token = getStoredToken()
-      const res = await fetch('/api/resources/export-markdown', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      })
+      const res = await rawFetch('/api/resources/export-markdown')
       if (!res.ok) throw new ApiError('Failed to export study pack', res.status)
       return res.text()
     },

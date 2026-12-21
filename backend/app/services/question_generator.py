@@ -1,3 +1,4 @@
+import asyncio
 import re
 from typing import Any
 
@@ -60,13 +61,17 @@ class QuestionGeneratorService:
             if question_type == "mixed"
             else [question_type]
         )
-        source_pool = hits if hits else [
-            {
-                "chunk_id": "",
-                "content": f"{topic_name} covers core principles, definitions, trade-offs, and practical applications.",
-                "metadata": {"document_title": "Topic Context", "page_number": 1},
-            }
-        ]
+        source_pool = (
+            hits
+            if hits
+            else [
+                {
+                    "chunk_id": "",
+                    "content": f"{topic_name} covers core principles, definitions, trade-offs, and practical applications.",
+                    "metadata": {"document_title": "Topic Context", "page_number": 1},
+                }
+            ]
+        )
 
         for i in range(num_questions):
             qtype = target_types[i % len(target_types)]
@@ -86,19 +91,21 @@ class QuestionGeneratorService:
                         question_text=f"True or False: According to your notes on {topic_name}, {fact}",
                         options=["True", "False"],
                         expected_answer="True",
-                        explanation=f"Verified directly from the study material: \"{fact}\"",
+                        explanation=f'Verified directly from the study material: "{fact}"',
                         marks=1.0,
                         cited_chunk_ids=cid_list,
                     )
                 )
             elif qtype == "mcq":
-                words = [w.strip(".,:;()[]{}") for w in fact.split() if len(w.strip(".,:;()[]{}")) > 5]
+                words = [
+                    w.strip(".,:;()[]{}") for w in fact.split() if len(w.strip(".,:;()[]{}")) > 5
+                ]
                 key_term = words[min(2, len(words) - 1)] if words else topic_name
                 blanked = fact.replace(key_term, "______", 1) if key_term in fact else fact
                 items.append(
                     GeneratedQuestionItem(
                         question_type="mcq",
-                        question_text=f"Based on {topic_name}, which term best completes this statement: \"{blanked}\"?",
+                        question_text=f'Based on {topic_name}, which term best completes this statement: "{blanked}"?',
                         options=[
                             key_term,
                             f"Unrelated {topic_name} constant",
@@ -106,7 +113,7 @@ class QuestionGeneratorService:
                             "Deprecated legacy flag",
                         ],
                         expected_answer=key_term,
-                        explanation=f"In your study material: \"{fact}\"",
+                        explanation=f'In your study material: "{fact}"',
                         marks=2.0,
                         cited_chunk_ids=cid_list,
                     )
@@ -131,7 +138,7 @@ class QuestionGeneratorService:
                         question_type="long_answer",
                         question_text=(
                             f"Explain {topic_name} in detail ({difficulty} level). Cover core mechanics, "
-                            f"key terminology, and real-world implications based on: \"{fact[:140]}...\""
+                            f'key terminology, and real-world implications based on: "{fact[:140]}..."'
                         ),
                         expected_answer=hit["content"][:500].strip(),
                         explanation=f"Key points from source material: {hit['content'][:320].strip()}",
@@ -144,7 +151,7 @@ class QuestionGeneratorService:
                 items.append(
                     GeneratedQuestionItem(
                         question_type=qtype,
-                        question_text=f"[{label}] Regarding {topic_name}: explain the significance of \"{fact[:150]}\"",
+                        question_text=f'[{label}] Regarding {topic_name}: explain the significance of "{fact[:150]}"',
                         expected_answer=fact,
                         explanation=f"Grounded in your notes: {hit['content'][:260].strip()}",
                         marks=3.0 if qtype in ("conceptual", "application") else 2.0,
@@ -164,7 +171,8 @@ class QuestionGeneratorService:
         document_ids: list[str] | None = None,
         model: str | None = None,
     ) -> PracticeSession:
-        hits = self.rag.retrieve_context(
+        hits = await asyncio.to_thread(
+            self.rag.retrieve_context,
             user_id=user_id,
             query=topic_name,
             top_k=8,
@@ -172,11 +180,14 @@ class QuestionGeneratorService:
         )
         valid_hits_by_id = {h["chunk_id"]: h for h in hits}
 
-        excerpt_block = "\n\n".join(
-            f'<chunk id="{h["chunk_id"]}" source="{h["metadata"].get("document_title", "Notes")}" '
-            f'page="{h["metadata"].get("page_number", 1)}">\n{h["content"][:600]}\n</chunk>'
-            for h in hits
-        ) or "No uploaded study excerpts matched directly; generate syllabus-aligned practice questions and leave cited_chunk_ids empty."
+        excerpt_block = (
+            "\n\n".join(
+                f'<chunk id="{h["chunk_id"]}" source="{h["metadata"].get("document_title", "Notes")}" '
+                f'page="{h["metadata"].get("page_number", 1)}">\n{h["content"][:600]}\n</chunk>'
+                for h in hits
+            )
+            or "No uploaded study excerpts matched directly; generate syllabus-aligned practice questions and leave cited_chunk_ids empty."
+        )
 
         system_prompt = (
             "You are an expert exam author for Padhle-Beta.\n"
@@ -198,16 +209,55 @@ class QuestionGeneratorService:
                 model=model,
                 temperature=0.3,
             )
-            generated_items = payload.questions[:num_questions]
+            raw_items = list(payload.questions)
         except (LLMUnavailableError, ValueError) as exc:
             logger.info("Using deterministic source-grounded question fallback: %s", exc)
-            generated_items = self._deterministic_questions(
+            raw_items = []
+
+        # Enforce exact requested type (when not mixed), valid options, and non-duplication
+        generated_items: list[GeneratedQuestionItem] = []
+        seen_texts: set[str] = set()
+        for item in raw_items:
+            if question_type != "mixed" and item.question_type != question_type:
+                continue
+            norm_q = re.sub(r"\s+", " ", item.question_text.lower()).strip()
+            if norm_q in seen_texts:
+                continue
+            if item.question_type == "true_false":
+                item.options = ["True", "False"]
+                if item.expected_answer not in ("True", "False"):
+                    item.expected_answer = "True"
+            elif item.question_type == "mcq":
+                opts = [o.strip() for o in (item.options or []) if o and o.strip()]
+                if len(opts) < 2:
+                    continue
+                if item.expected_answer not in opts:
+                    item.expected_answer = opts[0]
+                item.options = opts[:4]
+            seen_texts.add(norm_q)
+            generated_items.append(item)
+            if len(generated_items) >= num_questions:
+                break
+
+        if len(generated_items) < num_questions:
+            needed = num_questions - len(generated_items)
+            fallback_pool = self._deterministic_questions(
                 topic_name=topic_name,
                 difficulty=difficulty,
                 question_type=question_type,
-                num_questions=num_questions,
+                num_questions=num_questions + 3,
                 hits=hits,
             )
+            for fb in fallback_pool:
+                norm_q = re.sub(r"\s+", " ", fb.question_text.lower()).strip()
+                if norm_q not in seen_texts:
+                    seen_texts.add(norm_q)
+                    generated_items.append(fb)
+                    if len(generated_items) >= num_questions:
+                        break
+            if len(generated_items) < num_questions:
+                generated_items.extend(fallback_pool[:needed])
+            generated_items = generated_items[:num_questions]
 
         total_marks = sum(q.marks for q in generated_items)
         session = PracticeSession(

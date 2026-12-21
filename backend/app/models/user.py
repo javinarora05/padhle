@@ -25,9 +25,7 @@ class User(Base):
     syllabus_nodes = relationship(
         "SyllabusNode", back_populates="user", cascade="all, delete-orphan"
     )
-    chat_sessions = relationship(
-        "ChatSession", back_populates="user", cascade="all, delete-orphan"
-    )
+    chat_sessions = relationship("ChatSession", back_populates="user", cascade="all, delete-orphan")
     practice_sessions = relationship(
         "PracticeSession", back_populates="user", cascade="all, delete-orphan"
     )

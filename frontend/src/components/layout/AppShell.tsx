@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart3,
@@ -10,7 +10,7 @@ import {
   FileText,
   FolderKanban,
   GraduationCap,
-  LayoutDashboard,
+  Home,
   LogOut,
   Menu,
   Moon,
@@ -22,13 +22,14 @@ import {
   X,
 } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useAuth } from '../../contexts/AuthContext'
-import { useTheme } from '../../contexts/ThemeContext'
+import { PageLoader } from '../PageLoader'
+import { useAuth } from '../../contexts/useAuth'
+import { useTheme } from '../../contexts/useTheme'
 import { api } from '../../services/api'
 import { cn } from '../../utils/format'
 
 const NAV_ITEMS = [
-  { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+  { label: 'Dashboard', to: '/dashboard', icon: Home },
   { label: 'My Syllabus', to: '/syllabus', icon: FolderKanban },
   { label: 'AI Tutor', to: '/tutor', icon: Bot },
   { label: 'Practice', to: '/practice', icon: CheckSquare },
@@ -46,7 +47,6 @@ export function AppShell() {
   const queryClient = useQueryClient()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  // Live focus study timer persisted into real study_sessions
   const [timerRunning, setTimerRunning] = useState(false)
   const [secondsElapsed, setSecondsElapsed] = useState(0)
   const [timerSavedMsg, setTimerSavedMsg] = useState<string | null>(null)
@@ -73,7 +73,7 @@ export function AppShell() {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['analytics'] })
     } catch {
-      // silent fallback
+      // silent
     }
   }
 
@@ -86,167 +86,208 @@ export function AppShell() {
   const currentNav = NAV_ITEMS.find((n) => location.pathname.startsWith(n.to))
   const mm = String(Math.floor(secondsElapsed / 60)).padStart(2, '0')
   const ss = String(secondsElapsed % 60).padStart(2, '0')
+  const initials = (user?.full_name || 'PB')
+    .split(' ')
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
-      <div>
-        <div className="flex items-center gap-2.5 px-4 py-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
-            <GraduationCap className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-              Padhle-Beta
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Local AI Tutor
-            </p>
-          </div>
-        </div>
-
-        <nav aria-label="Primary navigation" className="space-y-0.5 px-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                    isActive
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
-                  )
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            )
-          })}
-        </nav>
-      </div>
-
-      <div className="border-t border-slate-200/80 p-3 dark:border-slate-800">
-        <div className="mb-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60">
-          <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
-              <Cpu className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-              Local AI
-            </span>
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                aiHealth?.ollama_available
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                  : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-              )}
+  return (
+    <div className="flex min-h-screen bg-[#FCFBF9] p-2 sm:p-4 dark:bg-[#121110]">
+      {/* Slim Warm-Sand Icon Rail (Desktop) */}
+      <aside className="hidden w-[76px] shrink-0 lg:block">
+        <div className="sticky top-4 flex h-[calc(100vh-2rem)] flex-col items-center justify-between rounded-[28px] bg-[#F5EFEA] py-5 dark:bg-[#1C1A17]">
+          {/* Brand + AI Health Dot */}
+          <div className="flex flex-col items-center gap-3">
+            <NavLink
+              to="/dashboard"
+              title="Padhle-Beta"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#161514] text-white shadow-xs dark:bg-[#F5F2EE] dark:text-[#161514]"
             >
+              <GraduationCap className="h-5 w-5" />
+            </NavLink>
+
+            <NavLink
+              to="/settings"
+              title={
+                aiHealth?.ollama_available
+                  ? `Local AI Connected (${aiHealth.active_model})`
+                  : 'Local AI Offline Fallback'
+              }
+              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#161514] shadow-xs transition-transform hover:scale-105 dark:bg-[#272420] dark:text-[#F5F2EE]"
+            >
+              <Cpu className="h-4 w-4" />
               <span
                 className={cn(
-                  'h-1.5 w-1.5 rounded-full',
+                  'absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#F5EFEA] dark:ring-[#1C1A17]',
                   aiHealth?.ollama_available ? 'bg-emerald-500' : 'bg-amber-500'
                 )}
               />
-              {aiHealth?.ollama_available ? 'Connected' : 'Offline Fallback'}
-            </span>
+            </NavLink>
           </div>
-          <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
-            Model: {aiHealth?.active_model || 'qwen2.5:3b'}
-          </p>
-        </div>
 
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-200">
-              {user?.full_name}
-            </p>
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {user?.email}
-            </p>
+          {/* Center 9 Navigation Icons */}
+          <nav aria-label="Primary navigation" className="flex flex-col items-center gap-1.5">
+            {NAV_ITEMS.slice(0, 8).map((item) => {
+              const Icon = item.icon
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  aria-label={item.label}
+                  title={item.label}
+                  className={({ isActive }) =>
+                    cn(
+                      'group relative flex h-11 w-11 items-center justify-center rounded-full transition-all',
+                      isActive
+                        ? 'bg-[#161514] text-white shadow-sm dark:bg-[#F5F2EE] dark:text-[#161514]'
+                        : 'bg-white/80 text-[#6E6A66] hover:bg-white hover:text-[#161514] dark:bg-[#25221E] dark:text-[#A39D96] dark:hover:bg-[#302C27] dark:hover:text-[#F5F2EE]'
+                    )
+                  }
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                  <span className="sr-only">{item.label}</span>
+                  <span className="pointer-events-none absolute left-14 z-50 whitespace-nowrap rounded-full bg-[#161514] px-3 py-1 text-xs font-medium text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100 dark:bg-[#F5F2EE] dark:text-[#161514]">
+                    {item.label}
+                  </span>
+                </NavLink>
+              )
+            })}
+          </nav>
+
+          {/* Bottom Settings, Avatar & Sign Out */}
+          <div className="flex flex-col items-center gap-2.5">
+            <NavLink
+              to="/settings"
+              aria-label="Settings"
+              title="Settings"
+              className={({ isActive }) =>
+                cn(
+                  'group relative flex h-11 w-11 items-center justify-center rounded-full transition-all',
+                  isActive
+                    ? 'bg-[#161514] text-white shadow-sm dark:bg-[#F5F2EE] dark:text-[#161514]'
+                    : 'bg-white/80 text-[#6E6A66] hover:bg-white hover:text-[#161514] dark:bg-[#25221E] dark:text-[#A39D96] dark:hover:bg-[#302C27]'
+                )
+              }
+            >
+              <Settings className="h-[18px] w-[18px]" />
+              <span className="sr-only">Settings</span>
+            </NavLink>
+
+            <button
+              onClick={logout}
+              title={`Sign out (${user?.full_name || 'Student'})`}
+              aria-label="Sign out"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D7CEFC] text-xs font-bold text-[#221A4A] transition-transform hover:scale-105 cursor-pointer"
+            >
+              {initials}
+            </button>
           </div>
-          <button
-            onClick={logout}
-            title="Sign out"
-            aria-label="Sign out"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
         </div>
-      </div>
-    </div>
-  )
-
-  return (
-    <div className="flex min-h-screen bg-slate-50 dark:bg-[#090d16]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/95 lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-[#161514]/50"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-64 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <aside className="relative z-10 flex w-72 flex-col justify-between bg-[#F5EFEA] p-5 dark:bg-[#1C1A17]">
+            <div>
+              <div className="mb-6 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#161514] text-white dark:bg-[#F5F2EE] dark:text-[#161514]">
+                    <GraduationCap className="h-5 w-5" />
+                  </div>
+                  <span className="text-sm font-bold">Padhle-Beta</span>
+                </div>
+                <button
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Close menu"
+                  className="rounded-full bg-white p-1.5 text-[#6E6A66] dark:bg-[#272420]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <nav className="space-y-1.5">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMobileOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-colors',
+                          isActive
+                            ? 'bg-[#161514] text-white dark:bg-[#F5F2EE] dark:text-[#161514]'
+                            : 'text-[#5C5752] hover:bg-white dark:text-[#A39D96] dark:hover:bg-[#272420]'
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  )
+                })}
+              </nav>
+            </div>
+
             <button
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close menu"
-              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              onClick={logout}
+              className="flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-[#D94854] dark:bg-[#272420]"
             >
-              <X className="h-4 w-4" />
+              <LogOut className="h-4 w-4" />
+              Sign out
             </button>
-            {sidebarContent}
           </aside>
         </div>
       )}
 
-      {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80 sm:px-6">
+      {/* Main Content Canvas */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-5">
+        <header className="mb-4 flex h-12 items-center justify-between px-1 sm:px-2">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+              className="rounded-full bg-[#F5EFEA] p-2 text-[#161514] dark:bg-[#1C1A17] dark:text-[#F5F2EE] lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <h1 className="text-sm font-semibold text-slate-900 dark:text-slate-100 sm:text-base">
+            <span className="rounded-full bg-[#F5EFEA] px-3.5 py-1 text-xs font-semibold text-[#4C4844] dark:bg-[#1C1A17] dark:text-[#D8D2CA]">
               {currentNav?.label || 'Padhle-Beta'}
-            </h1>
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Focus Timer */}
-            <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800/80 sm:flex">
-              <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+            {/* Focus Study Timer Pill */}
+            <div className="hidden items-center gap-2 rounded-full bg-[#F5EFEA] px-3.5 py-1.5 text-xs dark:bg-[#1C1A17] sm:flex">
+              <span className="font-mono font-semibold text-[#161514] dark:text-[#F5F2EE]">
                 {mm}:{ss}
               </span>
               <button
                 onClick={() => setTimerRunning((r) => !r)}
                 title={timerRunning ? 'Pause study timer' : 'Start study timer'}
-                className="rounded p-1 text-indigo-600 hover:bg-indigo-100 dark:text-indigo-400 dark:hover:bg-indigo-950 cursor-pointer"
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-[#161514] text-white dark:bg-[#F5F2EE] dark:text-[#161514] cursor-pointer"
               >
-                {timerRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {timerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
               </button>
               {secondsElapsed > 0 && (
                 <button
                   onClick={() => void stopAndLogTimer()}
                   title="Stop & log study time"
-                  className="rounded p-1 text-emerald-600 hover:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-950 cursor-pointer"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[#C4F1DF] text-[#124B34] cursor-pointer"
                 >
-                  <Square className="h-3.5 w-3.5" />
+                  <Square className="h-3 w-3" />
                 </button>
               )}
               {timerSavedMsg && (
-                <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                   {timerSavedMsg}
                 </span>
               )}
@@ -256,15 +297,17 @@ export function AppShell() {
               onClick={toggleTheme}
               aria-label="Toggle theme"
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F5EFEA] text-[#161514] hover:bg-[#EAE1DA] dark:bg-[#1C1A17] dark:text-[#F5F2EE] dark:hover:bg-[#272420] cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
-          <Outlet />
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-1 pb-6 sm:px-2">
+          <Suspense fallback={<PageLoader />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

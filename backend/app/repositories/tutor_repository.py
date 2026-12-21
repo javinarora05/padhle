@@ -36,7 +36,9 @@ class TutorRepository:
         self.db.refresh(message)
         return message
 
-    def get_recent_messages(self, session_id: str, user_id: str, limit: int = 10) -> list[ChatMessage]:
+    def get_recent_messages(
+        self, session_id: str, user_id: str, limit: int = 10
+    ) -> list[ChatMessage]:
         stmt = (
             select(ChatMessage)
             .where(ChatMessage.session_id == session_id, ChatMessage.user_id == user_id)

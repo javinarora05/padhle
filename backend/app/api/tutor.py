@@ -1,14 +1,10 @@
-from datetime import UTC, datetime, timedelta
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_syllabus_node, get_current_user
 from app.core.database import get_db
 from app.models.chat import ChatSession
-from app.models.study_session import StudySession
 from app.models.user import User
-from app.repositories.study_repository import StudyRepository
 from app.repositories.tutor_repository import TutorRepository
 from app.schemas.tutor import (
     ChatMessageOut,
@@ -37,6 +33,7 @@ def create_session(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owned_syllabus_node(db, payload.syllabus_node_id, current_user.id)
     session = TutorRepository(db).create_session(
         ChatSession(
             user_id=current_user.id,
@@ -56,7 +53,9 @@ def get_session(
 ):
     session = TutorRepository(db).get_session(session_id, current_user.id)
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found."
+        )
     return ChatSessionDetailOut.model_validate(session)
 
 
@@ -70,7 +69,9 @@ async def ask_tutor(
     repo = TutorRepository(db)
     session = repo.get_session(session_id, current_user.id)
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found."
+        )
 
     session.difficulty_level = payload.difficulty_level
     if session.title == "New Study Session" and len(session.messages) == 0:
@@ -86,18 +87,7 @@ async def ask_tutor(
         document_ids=payload.document_ids or None,
         model=payload.model or current_user.preferred_model,
     )
-
-    now = datetime.now(UTC)
-    StudyRepository(db).create(
-        StudySession(
-            user_id=current_user.id,
-            activity_type="tutor",
-            topic_name=session.title,
-            duration_minutes=5,
-            started_at=now - timedelta(minutes=5),
-            ended_at=now,
-        )
-    )
+    # Study time is recorded by the client's focus timer, not fabricated per question.
     return {
         "user_message": ChatMessageOut.model_validate(user_msg),
         "assistant_message": ChatMessageOut.model_validate(assistant_msg),
@@ -113,5 +103,7 @@ def delete_session(
     repo = TutorRepository(db)
     session = repo.get_session(session_id, current_user.id)
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tutor session not found."
+        )
     repo.delete_session(session)

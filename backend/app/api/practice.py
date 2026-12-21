@@ -1,9 +1,11 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_syllabus_node, get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.study_session import StudySession
 from app.models.user import User
@@ -43,6 +45,7 @@ async def generate_practice(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owned_syllabus_node(db, payload.topic_id, current_user.id)
     session = await QuestionGeneratorService(db).generate_session(
         user_id=current_user.id,
         topic_name=payload.topic_name.strip(),
@@ -64,7 +67,9 @@ def get_practice_session(
 ):
     session = PracticeRepository(db).get_session(session_id, current_user.id)
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Practice session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Practice session not found."
+        )
     if session.status == "submitted":
         return PracticeSessionEvaluatedDetailOut.model_validate(session)
     return PracticeSessionPublicDetailOut.model_validate(session)
@@ -80,19 +85,30 @@ async def submit_practice(
     repo = PracticeRepository(db)
     session = repo.get_session(session_id, current_user.id)
     if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Practice session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Practice session not found."
+        )
     if session.status == "submitted":
         return PracticeSessionEvaluatedDetailOut.model_validate(session)
 
     answers_map = {a.question_id: a.answer for a in payload.answers}
     evaluator = AnswerEvaluatorService()
+    model = payload.model or current_user.preferred_model
     total_earned = 0.0
 
-    for q in session.questions:
+    # Grade questions concurrently (bounded) instead of one LLM round-trip after another.
+    slots = asyncio.Semaphore(max(1, settings.LLM_REQUEST_CONCURRENCY))
+    questions = list(session.questions)
+
+    async def _grade(question):
+        async with slots:
+            return await evaluator.evaluate_question(
+                question, answers_map.get(question.id, ""), model=model
+            )
+
+    results = await asyncio.gather(*(_grade(q) for q in questions))
+    for q, (is_correct, earned, feedback) in zip(questions, results, strict=True):
         ans = answers_map.get(q.id, "")
-        is_correct, earned, feedback = await evaluator.evaluate_question(
-            q, ans, model=payload.model or current_user.preferred_model
-        )
         q.user_answer = ans
         q.is_correct = is_correct
         q.earned_marks = earned

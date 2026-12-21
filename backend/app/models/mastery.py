@@ -32,7 +32,9 @@ class TopicMastery(Base):
     revision_score: Mapped[float] = mapped_column(Float, default=50.0, nullable=False)
     mistake_penalty: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     misconceptions_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    last_practiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_practiced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )

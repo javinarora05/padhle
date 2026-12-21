@@ -19,13 +19,29 @@ class GroundedFakeLLM(LLMProvider):
             available_models=["qwen2.5:3b"],
         )
 
-    async def generate(self, prompt: str, system_prompt: str = "", model: str | None = None, temperature: float = 0.2):
+    async def generate(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        model: str | None = None,
+        temperature: float = 0.2,
+    ):
         return "Generated answer", "qwen2.5:3b"
 
-    async def chat(self, messages: list[dict[str, str]], model: str | None = None, temperature: float = 0.2):
+    async def chat(
+        self, messages: list[dict[str, str]], model: str | None = None, temperature: float = 0.2
+    ):
         return "Chat reply", "qwen2.5:3b"
 
-    async def generate_structured(self, prompt: str, schema, system_prompt: str = "", model: str | None = None, temperature: float = 0.1, max_retries: int = 2):
+    async def generate_structured(
+        self,
+        prompt: str,
+        schema,
+        system_prompt: str = "",
+        model: str | None = None,
+        temperature: float = 0.1,
+        max_retries: int = 2,
+    ):
         self.last_prompt = prompt
         self.last_system = system_prompt
         if schema is TutorStructuredResponse:
@@ -59,7 +75,7 @@ def test_rag_tutor_citations_prompt_injection_and_insufficient_material(client: 
             "source_type": "notes",
         },
     )
-    assert doc_res.status_code == 201
+    assert doc_res.status_code == 202
     doc_id = doc_res.json()["id"]
 
     sess_res = client.post("/api/tutor/sessions", headers=headers, json={"title": "Graphs"})

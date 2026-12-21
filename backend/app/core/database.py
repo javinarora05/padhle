@@ -25,11 +25,13 @@ def create_db_engine(database_url: str | None = None):
         pool_pre_ping=not is_sqlite,
     )
     if is_sqlite:
+
         @event.listens_for(engine, "connect")
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
+
     return engine
 
 

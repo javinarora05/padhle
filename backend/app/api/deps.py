@@ -32,3 +32,16 @@ def get_current_user(
             detail="User account not found.",
         )
     return user
+
+
+def ensure_owned_syllabus_node(db: Session, node_id: str | None, user_id: str) -> None:
+    """Reject references to syllabus nodes the caller doesn't own (prevents cross-user IDOR)."""
+    if not node_id:
+        return
+    from app.repositories.syllabus_repository import SyllabusRepository
+
+    if SyllabusRepository(db).get_for_user(node_id, user_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Syllabus topic not found.",
+        )

@@ -7,12 +7,16 @@ from pydantic import BaseModel, Field
 class ChatSessionCreate(BaseModel):
     title: str = Field(default="New Study Session", min_length=1, max_length=255)
     syllabus_node_id: str | None = None
-    difficulty_level: str = Field(default="intermediate", pattern="^(beginner|intermediate|advanced)$")
+    difficulty_level: str = Field(
+        default="intermediate", pattern="^(beginner|intermediate|advanced)$"
+    )
 
 
 class TutorAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
-    difficulty_level: str = Field(default="intermediate", pattern="^(beginner|intermediate|advanced)$")
+    difficulty_level: str = Field(
+        default="intermediate", pattern="^(beginner|intermediate|advanced)$"
+    )
     step_by_step: bool = False
     include_examples: bool = True
     document_ids: list[str] = Field(default_factory=list)

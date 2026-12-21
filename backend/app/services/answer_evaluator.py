@@ -10,20 +10,61 @@ from app.services.llm_provider import LLMUnavailableError, get_llm_provider
 logger = get_logger(__name__)
 
 STOPWORDS = {
-    "about", "after", "again", "against", "because", "before", "being", "between",
-    "could", "during", "every", "first", "found", "great", "having", "however",
-    "other", "should", "since", "small", "something", "state", "still", "study",
-    "their", "there", "these", "thing", "think", "those", "through", "under",
-    "using", "where", "which", "while", "whose", "within", "without", "would",
+    "about",
+    "after",
+    "again",
+    "against",
+    "because",
+    "before",
+    "being",
+    "between",
+    "could",
+    "during",
+    "every",
+    "first",
+    "found",
+    "great",
+    "having",
+    "however",
+    "other",
+    "should",
+    "since",
+    "small",
+    "something",
+    "state",
+    "still",
+    "study",
+    "their",
+    "there",
+    "these",
+    "thing",
+    "think",
+    "those",
+    "through",
+    "under",
+    "using",
+    "where",
+    "which",
+    "while",
+    "whose",
+    "within",
+    "without",
+    "would",
 }
 
 
 class SubjectiveEvaluationSchema(BaseModel):
-    score_ratio: float = Field(ge=0.0, le=1.0)
-    conceptual_correctness: int = Field(ge=0, le=100)
-    completeness: int = Field(ge=0, le=100)
-    terminology: int = Field(ge=0, le=100)
-    logical_reasoning: int = Field(ge=0, le=100)
+    score_ratio: float = Field(
+        ge=0.0, le=1.0, description="Overall fractional score from 0.0 to 1.0"
+    )
+    conceptual_correctness: int = Field(
+        ge=0, le=100, description="Percentage score from 0 to 100 (e.g., 85)"
+    )
+    completeness: int = Field(ge=0, le=100, description="Percentage score from 0 to 100 (e.g., 75)")
+    terminology: int = Field(ge=0, le=100, description="Percentage score from 0 to 100 (e.g., 80)")
+    logical_reasoning: int = Field(
+        ge=0, le=100, description="Percentage score from 0 to 100 (e.g., 90)"
+    )
     what_was_correct: list[str] = Field(default_factory=list)
     what_was_missing: list[str] = Field(default_factory=list)
     what_was_incorrect: list[str] = Field(default_factory=list)
@@ -68,9 +109,15 @@ class AnswerEvaluatorService:
             "terminology": 100 if is_correct else 0,
             "logical_reasoning": 100 if is_correct else 0,
             "what_was_correct": ["Selected the accurate option."] if is_correct else [],
-            "what_was_missing": [] if is_correct else [f"Expected answer: {question.expected_answer}"],
-            "what_was_incorrect": [] if is_correct else [f"Your selection ('{user_answer or 'blank'}') does not match the source answer."],
-            "misconceptions": [] if is_correct else [f"Review core concept in {question.topic_name}"],
+            "what_was_missing": []
+            if is_correct
+            else [f"Expected answer: {question.expected_answer}"],
+            "what_was_incorrect": []
+            if is_correct
+            else [f"Your selection ('{user_answer or 'blank'}') does not match the source answer."],
+            "misconceptions": []
+            if is_correct
+            else [f"Review core concept in {question.topic_name}"],
             "suggested_improvements": (
                 "Great accuracy. Keep reinforcing this concept during spaced revision."
                 if is_correct
@@ -86,20 +133,24 @@ class AnswerEvaluatorService:
         user_answer: str,
     ) -> tuple[bool, float, dict[str, Any]]:
         if not user_answer.strip():
-            return False, 0.0, {
-                "score": 0.0,
-                "max_marks": question.marks,
-                "conceptual_correctness": 0,
-                "completeness": 0,
-                "terminology": 0,
-                "logical_reasoning": 0,
-                "what_was_correct": [],
-                "what_was_missing": ["No answer was submitted."],
-                "what_was_incorrect": [],
-                "misconceptions": [f"Unattempted concept in {question.topic_name}"],
-                "suggested_improvements": "Write a concise explanation covering key definitions and reasoning.",
-                "recommended_next_topic": question.topic_name,
-            }
+            return (
+                False,
+                0.0,
+                {
+                    "score": 0.0,
+                    "max_marks": question.marks,
+                    "conceptual_correctness": 0,
+                    "completeness": 0,
+                    "terminology": 0,
+                    "logical_reasoning": 0,
+                    "what_was_correct": [],
+                    "what_was_missing": ["No answer was submitted."],
+                    "what_was_incorrect": [],
+                    "misconceptions": [f"Unattempted concept in {question.topic_name}"],
+                    "suggested_improvements": "Write a concise explanation covering key definitions and reasoning.",
+                    "recommended_next_topic": question.topic_name,
+                },
+            )
 
         expected_terms = self._extract_key_terms(question.expected_answer)
         answer_terms = self._extract_key_terms(user_answer)
@@ -124,7 +175,9 @@ class AnswerEvaluatorService:
             "conceptual_correctness": pct,
             "completeness": int(round(coverage * 100)),
             "terminology": int(round(min(100, len(matched) * 20))),
-            "logical_reasoning": min(100, pct + (10 if word_count >= 12 and coverage >= 0.4 else 0)),
+            "logical_reasoning": min(
+                100, pct + (10 if word_count >= 12 and coverage >= 0.4 else 0)
+            ),
             "what_was_correct": (
                 [f"Accurately used key concepts: {', '.join(matched[:6])}"] if matched else []
             ),
@@ -187,24 +240,55 @@ class AnswerEvaluatorService:
             # Deterministic anti-fluff sanity cap: if zero expected keywords appear in a long rant, cap ratio
             expected_terms = self._extract_key_terms(question.expected_answer)
             answer_terms = self._extract_key_terms(user_answer)
+            matched = sorted(expected_terms & answer_terms)
+            missing = sorted(expected_terms - answer_terms)
             ratio = res.score_ratio
-            if expected_terms and not (expected_terms & answer_terms) and len(user_answer.split()) > 30:
+            if expected_terms and not matched and len(user_answer.split()) > 30:
                 ratio = min(ratio, 0.35)
 
             earned = round(question.marks * ratio, 2)
             is_correct = ratio >= 0.6
+            pct = int(round(ratio * 100))
+
+            # Normalize small-model sub-scores (e.g., 0/1 flags instead of 0-100 percentages)
+            def _norm_pct(val: int) -> int:
+                if val <= 1 and pct >= 15:
+                    return pct if val == 1 else max(0, pct - 10)
+                return max(0, min(100, val))
+
+            what_correct = list(res.what_was_correct)
+            if not what_correct and matched and ratio >= 0.4:
+                what_correct = [f"Accurately referenced concepts: {', '.join(matched[:5])}"]
+
+            what_missing = list(res.what_was_missing)
+            if not what_missing and missing and ratio < 0.9:
+                what_missing = [f"Missing expected concepts/terms: {', '.join(missing[:5])}"]
+
+            what_incorrect = list(res.what_was_incorrect)
+            if not what_incorrect and ratio < 0.4:
+                what_incorrect = [
+                    "Core concepts from the expected answer are missing or inaccurate."
+                ]
+
+            misconceptions = list(res.misconceptions)
+            if not misconceptions and ratio < 0.45:
+                misconceptions = [f"Review core mechanics of {question.topic_name}"]
+
             feedback = {
                 "score": earned,
                 "max_marks": question.marks,
-                "conceptual_correctness": res.conceptual_correctness,
-                "completeness": res.completeness,
-                "terminology": res.terminology,
-                "logical_reasoning": res.logical_reasoning,
-                "what_was_correct": res.what_was_correct,
-                "what_was_missing": res.what_was_missing,
-                "what_was_incorrect": res.what_was_incorrect,
-                "misconceptions": res.misconceptions,
-                "suggested_improvements": res.suggested_improvements,
+                "conceptual_correctness": _norm_pct(res.conceptual_correctness),
+                "completeness": _norm_pct(res.completeness),
+                "terminology": _norm_pct(res.terminology),
+                "logical_reasoning": _norm_pct(res.logical_reasoning),
+                "what_was_correct": what_correct,
+                "what_was_missing": what_missing,
+                "what_was_incorrect": what_incorrect,
+                "misconceptions": misconceptions,
+                "suggested_improvements": (
+                    res.suggested_improvements
+                    or f"Compare your answer with: {question.explanation}"
+                ),
                 "recommended_next_topic": res.recommended_next_topic or question.topic_name,
             }
             return is_correct, earned, feedback

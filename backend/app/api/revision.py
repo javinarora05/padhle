@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import ensure_owned_syllabus_node, get_current_user
 from app.core.database import get_db
 from app.models.user import User
 from app.repositories.revision_repository import RevisionRepository
@@ -41,6 +41,7 @@ def schedule_revision(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owned_syllabus_node(db, payload.topic_id, current_user.id)
     scheduler = RevisionSchedulerService(db)
     item = scheduler.schedule_topic(
         user_id=current_user.id,
@@ -62,7 +63,9 @@ def review_revision(
     repo = RevisionRepository(db)
     item = repo.get_for_user(item_id, current_user.id)
     if not item:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Revision item not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Revision item not found."
+        )
     return RevisionSchedulerService(db).record_review(
         user_id=current_user.id,
         item=item,

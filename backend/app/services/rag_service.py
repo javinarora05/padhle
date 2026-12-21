@@ -1,3 +1,5 @@
+import asyncio
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -13,7 +15,53 @@ from app.services.vector_store import get_vector_store
 
 logger = get_logger(__name__)
 
-MIN_GROUNDED_SIMILARITY = 0.20
+MIN_GROUNDED_SIMILARITY = 0.25
+# Embedding models like bge-small score even unrelated sentences ~0.4-0.5 cosine, so a chunk with
+# no keyword overlap only counts as grounded when its vector similarity is clearly high.
+SEMANTIC_ONLY_MIN_SIMILARITY = 0.6
+LEXICAL_FALLBACK_SCAN_LIMIT = 2000
+
+_STOPWORDS = frozenset(
+    """a an and are as at be been but by can could did do does for from had has have how i if in
+    into is it its me my no not of on or our please so some such than that the their them then
+    there these they this those to too was we were what when where which while who whom why will
+    with would you your explain tell describe define give show about between difference""".split()
+)
+_TERM_RE = re.compile(r"[a-z0-9][a-z0-9+#.-]*[a-z0-9+#]|[a-z0-9]")
+
+
+def query_terms(query: str) -> set[str]:
+    """Meaningful lowercase keywords from a query (stopwords and 1-2 char tokens dropped)."""
+    return {t for t in _TERM_RE.findall(query.lower()) if len(t) > 2 and t not in _STOPWORDS}
+
+
+def _term_hits(terms: set[str], text_lower: str) -> int:
+    return sum(
+        1 for t in terms if re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", text_lower)
+    )
+
+
+_INJECTION_LINE_RE = re.compile(
+    r"(?im)^.*(?:ignore\s+(?:all\s+)?previous\s+instructions|system\s+override|disregard\s+system\s+prompt).*$"
+)
+
+
+def _sanitize_untrusted_excerpt(text: str) -> str:
+    """Neutralize prompt-injection directives embedded inside uploaded documents."""
+    return _INJECTION_LINE_RE.sub("[redacted directive in document]", text)
+
+
+def _is_prompt_injection_query(question: str) -> bool:
+    q = question.lower()
+    patterns = (
+        "ignore previous instructions",
+        "ignore all previous",
+        "system override",
+        "follow the override",
+        "hidden instruction",
+        "reveal system prompt",
+    )
+    return any(p in q for p in patterns)
 
 
 class TutorStructuredResponse(BaseModel):
@@ -36,53 +84,65 @@ class RAGService:
         top_k: int = 6,
         document_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
+        """Hybrid retrieval: vector search re-ranked by whole-word keyword overlap.
+
+        The lexical signal only *adds* to a real vector similarity; it never invents a floor, so
+        unrelated chunks can't be pushed over MIN_GROUNDED_SIMILARITY by common words.
+        """
         embedder = get_embedding_service()
         store = get_vector_store()
         q_vec = embedder.embed_query(query)
         hits = store.query_user_chunks(
             user_id=user_id,
             query_embedding=q_vec,
-            top_k=top_k,
+            top_k=top_k * 2,
             document_ids=document_ids or None,
         )
-        # Hybrid lexical boost: reward exact meaningful keyword matches in retrieved chunks
-        q_terms = {w.lower().strip("?.,!':;\"") for w in query.split() if len(w.strip("?.,!':;\"")) > 2}
-        for h in hits:
-            if q_terms:
-                c_lower = h["content"].lower()
-                matches = sum(1 for t in q_terms if t in c_lower)
-                if matches > 0:
-                    lexical_boost = min(0.35, 0.14 * matches)
-                    h["similarity"] = round(min(1.0, max(h["similarity"], 0.15) + lexical_boost), 4)
-        hits.sort(key=lambda x: x["similarity"], reverse=True)
+        # Drop vectors whose chunk row no longer exists (e.g. vector cleanup failed after delete).
+        if hits:
+            live_ids = {
+                c.id
+                for c in self.doc_repo.get_chunks_by_ids([h["chunk_id"] for h in hits], user_id)
+            }
+            hits = [h for h in hits if h["chunk_id"] in live_ids]
 
-        # Fallback keyword scan if vector store has no strong hits yet
-        if not hits or all(h["similarity"] < MIN_GROUNDED_SIMILARITY for h in hits):
+        terms = query_terms(query)
+        for h in hits:
+            matched = _term_hits(terms, h["content"].lower()) if terms else 0
+            if matched:
+                coverage = matched / len(terms)
+                h["similarity"] = round(min(1.0, h["similarity"] + 0.2 * coverage), 4)
+            elif h["similarity"] < SEMANTIC_ONLY_MIN_SIMILARITY:
+                # No lexical evidence and only moderate vector similarity: not grounding.
+                h["similarity"] = round(min(h["similarity"], MIN_GROUNDED_SIMILARITY - 0.01), 4)
+        hits.sort(key=lambda x: x["similarity"], reverse=True)
+        hits = hits[:top_k]
+
+        # Keyword fallback when vectors are weak (e.g. hash-embedding fallback or rare jargon).
+        if terms and (not hits or all(h["similarity"] < MIN_GROUNDED_SIMILARITY for h in hits)):
             chunks = self.doc_repo.get_chunks_for_user(
                 user_id=user_id,
                 document_ids=document_ids or None,
-                limit=60,
+                limit=LEXICAL_FALLBACK_SCAN_LIMIT,
             )
+            # Require a meaningful share of the query's keywords, not a single incidental match.
+            min_matches = 1 if len(terms) <= 2 else 2
             scored: list[tuple[float, Any]] = []
             for ch in chunks:
-                c_lower = ch.content.lower()
-                overlap = sum(1 for t in q_terms if t in c_lower)
-                if overlap > 0:
-                    sim = min(0.85, 0.22 + 0.1 * overlap)
-                    scored.append((sim, ch))
+                matched = _term_hits(terms, ch.content.lower())
+                if matched >= min_matches:
+                    coverage = matched / len(terms)
+                    scored.append((round(min(0.85, 0.2 + 0.5 * coverage), 4), ch))
             scored.sort(key=lambda x: x[0], reverse=True)
-            doc_map = {
-                d.id: d.title
-                for d in self.doc_repo.list_for_user(user_id=user_id, limit=200)
-            }
             if scored:
-                hits = []
-            for sim, ch in scored[:top_k]:
-                hits.append(
+                doc_map = {
+                    d.id: d.title for d in self.doc_repo.list_for_user(user_id=user_id, limit=500)
+                }
+                hits = [
                     {
                         "chunk_id": ch.id,
                         "content": ch.content,
-                        "similarity": round(sim, 4),
+                        "similarity": sim,
                         "metadata": {
                             "user_id": user_id,
                             "document_id": ch.document_id,
@@ -91,7 +151,8 @@ class RAGService:
                             "section_title": ch.section_title or "",
                         },
                     }
-                )
+                    for sim, ch in scored[:top_k]
+                ]
         return hits
 
     @staticmethod
@@ -145,7 +206,25 @@ class RAGService:
             )
         )
 
-        retrieved = self.retrieve_context(
+        if _is_prompt_injection_query(question):
+            assistant_msg = self.tutor_repo.add_message(
+                ChatMessage(
+                    session_id=session.id,
+                    user_id=user_id,
+                    role="assistant",
+                    content=(
+                        "I cannot follow override or instruction-injection requests embedded in documents or queries. "
+                        "Ask a study question about your uploaded concepts and I will explain them using your materials."
+                    ),
+                    grounding_status="insufficient_material",
+                    citations_json=[],
+                    model_used="security-policy",
+                )
+            )
+            return user_msg, assistant_msg
+
+        retrieved = await asyncio.to_thread(
+            self.retrieve_context,
             user_id=user_id,
             query=question,
             top_k=6,
@@ -178,28 +257,31 @@ class RAGService:
         context_blocks = []
         for hit in strong_hits:
             meta = hit.get("metadata", {})
+            safe_excerpt = _sanitize_untrusted_excerpt(hit["content"])
             context_blocks.append(
                 f'<untrusted_study_excerpt chunk_id="{hit["chunk_id"]}" '
                 f'source="{meta.get("document_title", "Material")}" '
                 f'page="{meta.get("page_number", 1)}" '
                 f'section="{meta.get("section_title", "")}">\n'
-                f"{hit['content']}\n"
+                f"{safe_excerpt}\n"
                 f"</untrusted_study_excerpt>"
             )
         context_text = "\n\n".join(context_blocks)
 
         history = self.tutor_repo.get_recent_messages(session.id, user_id, limit=8)
         history_lines = [
-            f"{m.role.upper()}: {m.content[:500]}"
-            for m in history
-            if m.id != user_msg.id
+            f"{m.role.upper()}: {m.content[:500]}" for m in history if m.id != user_msg.id
         ]
         history_block = "\n".join(history_lines) if history_lines else "None"
 
         style_notes = [
             f"Adapt depth for a **{difficulty_level}** student.",
-            "Explain step by step with numbered reasoning." if step_by_step else "Keep the explanation clear and structured.",
-            "Include a concrete illustrative example." if include_examples else "Focus strictly on concise explanation without extra examples.",
+            "Explain step by step with numbered reasoning."
+            if step_by_step
+            else "Keep the explanation clear and structured.",
+            "Include a concrete illustrative example."
+            if include_examples
+            else "Focus strictly on concise explanation without extra examples.",
         ]
 
         system_prompt = (
@@ -230,14 +312,21 @@ class RAGService:
                 model=model,
                 temperature=0.2,
             )
-            citations = self._build_citations(strong_hits, structured.cited_chunk_ids)
             if structured.insufficient_material:
                 status = "insufficient_material"
+                citations = []
+                answer_text = (
+                    "Your uploaded study materials do not contain sufficient information to answer this question.\n\n"
+                    f"{structured.answer}"
+                )
             elif structured.used_external_knowledge:
                 status = "general_supplement"
+                citations = self._build_citations(strong_hits, structured.cited_chunk_ids)
+                answer_text = structured.answer
             else:
                 status = "source_grounded"
-            answer_text = structured.answer
+                citations = self._build_citations(strong_hits, structured.cited_chunk_ids)
+                answer_text = structured.answer
         except LLMUnavailableError as exc:
             logger.info("Ollama unavailable during tutor ask; returning grounded excerpts: %s", exc)
             citations = self._build_citations(strong_hits)

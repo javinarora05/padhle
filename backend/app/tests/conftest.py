@@ -9,6 +9,8 @@ os.environ["UPLOAD_DIR"] = str(_TEST_ROOT / "uploads")
 os.environ["CHROMA_DIR"] = str(_TEST_ROOT / "chroma")
 os.environ["OLLAMA_BASE_URL"] = "http://127.0.0.1:59999"  # unreachable by default in unit tests
 os.environ["RATE_LIMIT_PER_MINUTE"] = "10000"
+os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "10000"
+os.environ["ENVIRONMENT"] = "test"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,13 +39,29 @@ class OfflineMockProvider(LLMProvider):
             error="Simulated offline Ollama",
         )
 
-    async def generate(self, prompt: str, system_prompt: str = "", model: str | None = None, temperature: float = 0.2):
+    async def generate(
+        self,
+        prompt: str,
+        system_prompt: str = "",
+        model: str | None = None,
+        temperature: float = 0.2,
+    ):
         raise LLMUnavailableError("Simulated offline Ollama")
 
-    async def chat(self, messages: list[dict[str, str]], model: str | None = None, temperature: float = 0.2):
+    async def chat(
+        self, messages: list[dict[str, str]], model: str | None = None, temperature: float = 0.2
+    ):
         raise LLMUnavailableError("Simulated offline Ollama")
 
-    async def generate_structured(self, prompt: str, schema, system_prompt: str = "", model: str | None = None, temperature: float = 0.1, max_retries: int = 2):
+    async def generate_structured(
+        self,
+        prompt: str,
+        schema,
+        system_prompt: str = "",
+        model: str | None = None,
+        temperature: float = 0.1,
+        max_retries: int = 2,
+    ):
         raise LLMUnavailableError("Simulated offline Ollama")
 
 
@@ -76,3 +94,17 @@ def auth_headers(client: TestClient, email: str, name: str = "Test Student") -> 
     assert res.status_code == 201, res.text
     token = res.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+def upload_and_wait(client: TestClient, headers: dict[str, str], **kwargs) -> dict:
+    """POST to an ingestion endpoint and return the document after background processing.
+
+    TestClient runs BackgroundTasks before returning, so a follow-up GET sees the final state.
+    """
+    endpoint = kwargs.pop("endpoint", "/api/documents/upload")
+    res = client.post(endpoint, headers=headers, **kwargs)
+    assert res.status_code == 202, res.text
+    assert res.json()["status"] == "pending"
+    detail = client.get(f"/api/documents/{res.json()['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    return detail.json()

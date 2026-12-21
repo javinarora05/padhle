@@ -42,7 +42,10 @@ class PracticeQuestion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     session_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("practice_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+        String(36),
+        ForeignKey("practice_sessions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
     )
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False

@@ -64,9 +64,18 @@ Install Ollama from [ollama.com](https://ollama.com), then pull a model suited t
 > **Graceful Offline Mode:** If Ollama is stopped or not yet installed, Padhle-Beta clearly indicates offline status in the UI and continues operating with local retrieval excerpts, structural syllabus extraction, deterministic grading rubrics, mastery tracking, and SM-2 spaced repetition.
 
 ### 4. Docker Compose (PostgreSQL + Ollama + Full Stack)
+Create a `.env` next to `docker-compose.yml` with real secrets (the stack refuses to start without them):
 ```powershell
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(48))" > .env
+python -c "import secrets; print('POSTGRES_PASSWORD=' + secrets.token_urlsafe(24))" >> .env
 docker compose up --build
 ```
+Open `http://localhost:8080`. Only the web container is published; Postgres, Ollama and the API stay on the
+internal network. The default model is pulled automatically on first start. For internet-facing deployments,
+terminate TLS in front of the web container and enable the HSTS header in `frontend/nginx.conf`.
+
+> Uploads are processed in the background: the API answers `202 Accepted` with `status: "pending"`
+> and the Materials page polls until the document is `completed` or `failed`.
 
 ---
 

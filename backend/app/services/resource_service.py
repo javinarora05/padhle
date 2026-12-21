@@ -22,11 +22,15 @@ class ResourceService:
         self.revision_scheduler = RevisionSchedulerService(db)
 
     def build_study_pack(self, user_id: str) -> dict[str, Any]:
-        docs = [d for d in self.doc_repo.list_for_user(user_id, limit=50) if d.status == "completed"]
+        docs = [
+            d for d in self.doc_repo.list_for_user(user_id, limit=50) if d.status == "completed"
+        ]
         chunks = self.doc_repo.get_chunks_for_user(user_id, limit=60)
         nodes = self.syllabus_repo.list_for_user(user_id)
         masteries = self.mastery_engine.list_explainable(user_id)
-        revisions = [self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)]
+        revisions = [
+            self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)
+        ]
 
         doc_map = {d.id: d.title for d in docs}
         flashcards: list[dict[str, Any]] = []
@@ -81,7 +85,9 @@ class ResourceService:
         lines.append("## Study Materials")
         if docs:
             for d in docs:
-                lines.append(f"- **{d.title}** ({d.source_type}, {d.word_count} words, status: {d.status})")
+                lines.append(
+                    f"- **{d.title}** ({d.source_type}, {d.word_count} words, status: {d.status})"
+                )
         else:
             lines.append("- No documents uploaded yet.")
 
@@ -95,7 +101,9 @@ class ResourceService:
                 for node in children_map.get(parent_id, []):
                     mark = "[x]" if node.is_completed else "[ ]"
                     tag = " _(AI suggested)_" if node.is_ai_suggested else ""
-                    lines.append(f"{'  ' * indent}- {mark} **{node.title}** ({node.node_type}){tag}")
+                    lines.append(
+                        f"{'  ' * indent}- {mark} **{node.title}** ({node.node_type}){tag}"
+                    )
                     _emit(node.id, indent + 1)
 
             _emit(None, 0)

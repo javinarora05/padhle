@@ -96,14 +96,17 @@ class MasteryEngineService:
             return self.repo.upsert(item)
 
         batch_correct = sum(1 for q in questions if q.is_correct)
-        batch_marks_ratio = sum(
-            (q.earned_marks or 0.0) / max(0.5, q.marks) for q in questions
-        ) / new_attempts
-        diff_weighted_ratio = sum(
-            ((q.earned_marks or 0.0) / max(0.5, q.marks))
-            * DIFFICULTY_WEIGHT.get(q.difficulty, 1.0)
-            for q in questions
-        ) / new_attempts
+        batch_marks_ratio = (
+            sum((q.earned_marks or 0.0) / max(0.5, q.marks) for q in questions) / new_attempts
+        )
+        diff_weighted_ratio = (
+            sum(
+                ((q.earned_marks or 0.0) / max(0.5, q.marks))
+                * DIFFICULTY_WEIGHT.get(q.difficulty, 1.0)
+                for q in questions
+            )
+            / new_attempts
+        )
 
         prev_attempts = item.attempts_count
         total_attempts = prev_attempts + new_attempts

@@ -16,7 +16,9 @@ class Document(Base):
         String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    source_type: Mapped[str] = mapped_column(String(32), nullable=False)  # pdf, image, text, url, notes
+    source_type: Mapped[str] = mapped_column(
+        String(32), nullable=False
+    )  # pdf, image, text, url, notes
     original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     storage_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -37,9 +39,7 @@ class Document(Base):
     )
 
     user = relationship("User", back_populates="documents")
-    chunks = relationship(
-        "DocumentChunk", back_populates="document", cascade="all, delete-orphan"
-    )
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
 
 
 class DocumentChunk(Base):

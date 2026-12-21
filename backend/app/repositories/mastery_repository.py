@@ -16,7 +16,9 @@ class MasteryRepository:
         )
         return list(self.db.scalars(stmt).all())
 
-    def get_by_topic(self, user_id: str, topic_name: str, topic_id: str | None = None) -> TopicMastery | None:
+    def get_by_topic(
+        self, user_id: str, topic_name: str, topic_id: str | None = None
+    ) -> TopicMastery | None:
         if topic_id:
             stmt = select(TopicMastery).where(
                 TopicMastery.user_id == user_id,

@@ -57,7 +57,7 @@ def test_strict_per_user_data_isolation(client: TestClient):
             "source_type": "notes",
         },
     )
-    assert doc.status_code == 201
+    assert doc.status_code == 202
     doc_id = doc.json()["id"]
 
     node = client.post(
@@ -86,6 +86,18 @@ def test_strict_per_user_data_isolation(client: TestClient):
     assert client.get("/api/documents", headers=headers_b).json() == []
     assert client.get(f"/api/documents/{doc_id}", headers=headers_b).status_code == 404
     assert client.delete(f"/api/documents/{doc_id}", headers=headers_b).status_code == 404
-    assert client.patch(f"/api/syllabus/nodes/{node_id}", headers=headers_b, json={"title": "Hacked"}).status_code == 404
+    assert (
+        client.patch(
+            f"/api/syllabus/nodes/{node_id}", headers=headers_b, json={"title": "Hacked"}
+        ).status_code
+        == 404
+    )
     assert client.get(f"/api/tutor/sessions/{sess_id}", headers=headers_b).status_code == 404
-    assert client.post(f"/api/revision/{rev_id}/review", headers=headers_b, json={"recall_quality": 5, "duration_minutes": 5}).status_code == 404
+    assert (
+        client.post(
+            f"/api/revision/{rev_id}/review",
+            headers=headers_b,
+            json={"recall_quality": 5, "duration_minutes": 5},
+        ).status_code
+        == 404
+    )

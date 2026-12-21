@@ -1,9 +1,20 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.document import Document
 from app.models.user import User
@@ -15,14 +26,22 @@ from app.schemas.document import (
     DocumentUrlCreate,
 )
 from app.services.document_processor import (
-    process_document_job,
     save_uploaded_file,
     validate_safe_url,
     validate_upload_bytes,
 )
 from app.services.vector_store import get_vector_store
+from app.workers.ingestion_worker import run_ingestion_worker
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+_ACCEPTED = status.HTTP_202_ACCEPTED
+
+
+def _enqueue(background: BackgroundTasks, doc: Document, user_id: str) -> DocumentOut:
+    """Queue ingestion to run after the response is sent; clients poll the document status."""
+    background.add_task(run_ingestion_worker, doc.id, user_id)
+    return DocumentOut.model_validate(doc)
 
 
 @router.get("", response_model=list[DocumentOut])
@@ -34,20 +53,29 @@ def list_documents(
     return [DocumentOut.model_validate(d) for d in docs]
 
 
-@router.post("/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+@router.post("/upload", response_model=DocumentOut, status_code=_ACCEPTED)
 async def upload_document(
+    background: BackgroundTasks,
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    content = await file.read()
+    # Read at most limit+1 bytes so an oversized body can't exhaust memory.
+    content = await file.read(settings.max_upload_bytes + 1)
+    if len(content) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB.",
+        )
     try:
-        source_type, ext = validate_upload_bytes(file.filename or "", content)
+        source_type, ext = await run_in_threadpool(
+            validate_upload_bytes, file.filename or "", content
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    saved_path = save_uploaded_file(current_user.id, ext, content)
+    saved_path = await run_in_threadpool(save_uploaded_file, current_user.id, ext, content)
     doc_title = (title or Path(file.filename or "Untitled").stem).strip()[:255] or "Study Material"
 
     doc = DocumentRepository(db).create(
@@ -62,13 +90,13 @@ async def upload_document(
             status="pending",
         )
     )
-    processed = await process_document_job(db, doc.id, current_user.id)
-    return DocumentOut.model_validate(processed or doc)
+    return _enqueue(background, doc, current_user.id)
 
 
-@router.post("/notes", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
-async def create_notes_document(
+@router.post("/notes", response_model=DocumentOut, status_code=_ACCEPTED)
+def create_notes_document(
     payload: DocumentNotesCreate,
+    background: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -83,19 +111,19 @@ async def create_notes_document(
             status="pending",
         )
     )
-    processed = await process_document_job(db, doc.id, current_user.id)
-    return DocumentOut.model_validate(processed or doc)
+    return _enqueue(background, doc, current_user.id)
 
 
-@router.post("/url", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+@router.post("/url", response_model=DocumentOut, status_code=_ACCEPTED)
 async def import_url_document(
     payload: DocumentUrlCreate,
+    background: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     url_str = str(payload.url)
     try:
-        validate_safe_url(url_str)
+        await run_in_threadpool(validate_safe_url, url_str)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -108,8 +136,7 @@ async def import_url_document(
             status="pending",
         )
     )
-    processed = await process_document_job(db, doc.id, current_user.id)
-    return DocumentOut.model_validate(processed or doc)
+    return _enqueue(background, doc, current_user.id)
 
 
 @router.get("/{document_id}", response_model=DocumentDetailOut)
@@ -127,17 +154,25 @@ def get_document(
     return out
 
 
-@router.post("/{document_id}/reprocess", response_model=DocumentOut)
-async def reprocess_document(
+@router.post("/{document_id}/reprocess", response_model=DocumentOut, status_code=_ACCEPTED)
+def reprocess_document(
     document_id: str,
+    background: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     doc = DocumentRepository(db).get_for_user(document_id, current_user.id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-    processed = await process_document_job(db, doc.id, current_user.id)
-    return DocumentOut.model_validate(processed or doc)
+    if doc.status in ("pending", "processing"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This document is already being processed.",
+        )
+    doc.status = "pending"
+    doc.error_message = None
+    doc = DocumentRepository(db).save(doc)
+    return _enqueue(background, doc, current_user.id)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -151,7 +186,9 @@ def delete_document(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    get_vector_store().delete_document_chunks(current_user.id, doc.id)
-    if doc.storage_path:
-        Path(doc.storage_path).unlink(missing_ok=True)
+    storage_path = doc.storage_path
     repo.delete(doc)
+    # DB row is gone first so nothing can cite it; then clean vectors and the file.
+    get_vector_store().delete_document_chunks(current_user.id, document_id)
+    if storage_path:
+        Path(storage_path).unlink(missing_ok=True)

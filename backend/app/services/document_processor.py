@@ -1,3 +1,4 @@
+import asyncio
 import io
 import ipaddress
 import re
@@ -5,7 +6,7 @@ import shutil
 import socket
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urljoin, urlparse
 from uuid import uuid4
 
 import httpx
@@ -25,6 +26,14 @@ logger = get_logger(__name__)
 
 ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt", ".md"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_URL_REDIRECTS = 3
+GENERIC_PROCESSING_ERROR = (
+    "We couldn't process this material. Try re-uploading it or using a different format."
+)
+
+
+class IngestionError(ValueError):
+    """A processing failure whose message is safe to show to the user."""
 
 
 def _find_tesseract_cmd() -> str | None:
@@ -94,35 +103,98 @@ def validate_upload_bytes(filename: str, content: bytes) -> tuple[str, str]:
     return "text", ext
 
 
-def validate_safe_url(raw_url: str) -> str:
-    """Prevent SSRF by allowing only public http/https targets."""
+def _is_public_ip(ip_str: str) -> bool:
+    ip_obj = ipaddress.ip_address(ip_str.split("%")[0])
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+        ip_obj = ip_obj.ipv4_mapped
+    return ip_obj.is_global and not ip_obj.is_multicast
+
+
+def _resolve_public_target(raw_url: str) -> tuple[ParseResult, str]:
+    """Validate scheme/host and resolve to a single vetted public IP to pin the connection to."""
     parsed = urlparse(raw_url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("Only http and https URLs are allowed.")
     host = parsed.hostname
     if not host:
         raise ValueError("URL must include a valid hostname.")
-    if host.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+    if parsed.username or parsed.password:
+        raise ValueError("URLs with embedded credentials are not allowed.")
+    if host.lower() in {"localhost", "localhost.localdomain"}:
         raise ValueError("Localhost and loopback URLs are blocked for security.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("URL has an invalid port.") from exc
+    if port is not None and port not in (80, 443, 8080, 8443):
+        raise ValueError("Only standard web ports (80, 443, 8080, 8443) are allowed.")
 
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80))
     except socket.gaierror as exc:
         raise ValueError(f"Could not resolve URL hostname '{host}'.") from exc
 
-    for info in infos:
-        ip_str = info[4][0].split("%")[0]
-        ip_obj = ipaddress.ip_address(ip_str)
-        if (
-            ip_obj.is_private
-            or ip_obj.is_loopback
-            or ip_obj.is_link_local
-            or ip_obj.is_multicast
-            or ip_obj.is_reserved
-            or ip_obj.is_unspecified
-        ):
+    addresses = [info[4][0] for info in infos]
+    if not addresses:
+        raise ValueError(f"Could not resolve URL hostname '{host}'.")
+    # Every resolved address must be public, otherwise a split-horizon record could sneak through.
+    for addr in addresses:
+        if not _is_public_ip(addr):
             raise ValueError("Private or internal network URLs are blocked for security.")
+    return parsed, addresses[0].split("%")[0]
+
+
+def validate_safe_url(raw_url: str) -> str:
+    """Prevent SSRF by allowing only public http/https targets."""
+    _resolve_public_target(raw_url)
     return raw_url
+
+
+async def fetch_public_url(
+    url: str,
+    max_bytes: int | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[bytes, str, str]:
+    """Fetch a public URL safely: DNS is resolved once and the TCP connection is pinned to the
+    vetted IP (no DNS-rebinding window), every redirect hop is re-validated, and the body is
+    streamed with a hard byte cap. Returns (body, content_type, final_url)."""
+    limit = max_bytes or settings.MAX_URL_FETCH_BYTES
+    current = url
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False, transport=transport
+    ) as client:
+        for _ in range(MAX_URL_REDIRECTS + 1):
+            parsed, ip = _resolve_public_target(current)
+            ip_host = f"[{ip}]" if ":" in ip else ip
+            netloc = f"{ip_host}:{parsed.port}" if parsed.port else ip_host
+            pinned = parsed._replace(netloc=netloc).geturl()
+            host_header = parsed.hostname + (f":{parsed.port}" if parsed.port else "")
+            extensions = {"sni_hostname": parsed.hostname} if parsed.scheme == "https" else {}
+            request = client.build_request(
+                "GET",
+                pinned,
+                headers={"Host": host_header, "User-Agent": "PadhleBeta-StudyImporter/1.0"},
+                extensions=extensions,
+            )
+            resp = await client.send(request, stream=True)
+            try:
+                if resp.is_redirect and resp.headers.get("location"):
+                    current = urljoin(current, resp.headers["location"])
+                    continue
+                if resp.status_code >= 400:
+                    raise ValueError(f"The page returned HTTP {resp.status_code}.")
+                declared = resp.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > limit:
+                    raise ValueError(f"Web page exceeds the {limit // (1024 * 1024)} MB limit.")
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    buf.extend(chunk)
+                    if len(buf) > limit:
+                        raise ValueError(f"Web page exceeds the {limit // (1024 * 1024)} MB limit.")
+                return bytes(buf), resp.headers.get("content-type", ""), current
+            finally:
+                await resp.aclose()
+    raise ValueError("Too many redirects while fetching the URL.")
 
 
 def clean_extracted_text(text: str) -> str:
@@ -215,11 +287,23 @@ def extract_from_pdf(file_path: Path) -> tuple[list[tuple[int, str]], dict[str, 
     ocr_ready = is_ocr_available()
     pytesseract = _configure_pytesseract() if ocr_ready else None
 
+    ocr_skipped: list[int] = []
     with pymupdf.open(str(file_path)) as doc:
+        if doc.needs_pass:
+            raise IngestionError("Password-protected PDFs are not supported.")
+        if doc.page_count > settings.MAX_PDF_PAGES:
+            raise IngestionError(
+                f"PDF has {doc.page_count} pages; the limit is {settings.MAX_PDF_PAGES}. "
+                "Split it into smaller files."
+            )
         pdf_meta = doc.metadata or {}
         for idx, page in enumerate(doc, start=1):
             text = (page.get_text("text") or "").strip()
-            if len(text) < 40 and ocr_ready and pytesseract is not None:
+            needs_ocr = len(text) < 40 and ocr_ready and pytesseract is not None
+            if needs_ocr and len(ocr_pages) >= settings.MAX_OCR_PAGES:
+                ocr_skipped.append(idx)
+                needs_ocr = False
+            if needs_ocr:
                 try:
                     pix = page.get_pixmap(dpi=200)
                     img = Image.open(io.BytesIO(pix.tobytes("png")))
@@ -236,6 +320,7 @@ def extract_from_pdf(file_path: Path) -> tuple[list[tuple[int, str]], dict[str, 
         "pdf_title": pdf_meta.get("title") or None,
         "ocr_used": len(ocr_pages) > 0,
         "ocr_pages": ocr_pages,
+        "ocr_skipped_pages": ocr_skipped,
         "ocr_available": ocr_ready,
     }
     return pages, meta
@@ -243,7 +328,7 @@ def extract_from_pdf(file_path: Path) -> tuple[list[tuple[int, str]], dict[str, 
 
 def extract_from_image(file_path: Path) -> tuple[list[tuple[int, str]], dict[str, Any]]:
     if not is_ocr_available():
-        raise RuntimeError(
+        raise IngestionError(
             "OCR engine (Tesseract) is not installed on this machine. "
             "Install Tesseract OCR or upload text/digital PDFs."
         )
@@ -254,32 +339,32 @@ def extract_from_image(file_path: Path) -> tuple[list[tuple[int, str]], dict[str
     return [(1, text)], meta
 
 
-async def extract_from_url(url: str) -> tuple[str, list[tuple[int, str]], dict[str, Any]]:
-    validate_safe_url(url)
-    headers = {"User-Agent": "PadhleBeta-StudyImporter/1.0"}
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
-        resp = await client.get(url, headers=headers)
-        if 300 <= resp.status_code < 400 and resp.headers.get("location"):
-            redirect_target = resp.headers["location"]
-            validate_safe_url(redirect_target)
-            resp = await client.get(redirect_target, headers=headers)
-        resp.raise_for_status()
-        if len(resp.content) > 5 * 1024 * 1024:
-            raise ValueError("Web page content exceeds 5 MB limit.")
+async def extract_from_url(
+    url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[str, list[tuple[int, str]], dict[str, Any]]:
+    try:
+        body, content_type, final_url = await fetch_public_url(url, transport=transport)
+    except httpx.HTTPError as exc:
+        raise IngestionError(
+            "Could not download that web page. Check the URL and try again."
+        ) from exc
+    except ValueError as exc:
+        raise IngestionError(str(exc)) from exc
 
-    content_type = resp.headers.get("content-type", "")
-    if "html" in content_type or "<html" in resp.text[:500].lower():
-        soup = BeautifulSoup(resp.text, "html.parser")
+    text_body = body.decode("utf-8", errors="replace")
+    if "html" in content_type or "<html" in text_body[:500].lower():
+        soup = BeautifulSoup(text_body, "html.parser")
         for tag in soup(["script", "style", "noscript", "nav", "footer", "aside"]):
             tag.decompose()
         page_title = soup.title.string.strip() if soup.title and soup.title.string else url
         text = soup.get_text(separator="\n")
     else:
         page_title = url
-        text = resp.text
+        text = text_body
 
     cleaned = clean_extracted_text(text)
-    return page_title, [(1, cleaned)], {"content_type": content_type, "source_url": url}
+    return page_title, [(1, cleaned)], {"content_type": content_type, "source_url": final_url}
 
 
 def save_uploaded_file(user_id: str, ext: str, content: bytes) -> Path:
@@ -301,11 +386,11 @@ def index_document_pages(
     repo = DocumentRepository(db)
     full_text = "\n\n".join(clean_extracted_text(p_text) for _, p_text in pages if p_text.strip())
     if not full_text:
-        raise ValueError("No readable text could be extracted from this material.")
+        raise IngestionError("No readable text could be extracted from this material.")
 
     raw_chunks = chunk_pages(pages)
     if not raw_chunks:
-        raise ValueError("Document produced no usable text chunks.")
+        raise IngestionError("Document produced no usable text chunks.")
 
     embedder = get_embedding_service()
     texts = [c["content"] for c in raw_chunks]
@@ -344,11 +429,12 @@ def index_document_pages(
             }
         )
 
+    # Relational rows are the source of truth: write them first, then mirror into Chroma.
+    # If the vector write fails the document is marked failed and can be reprocessed.
+    repo.replace_chunks(doc.id, chunk_models)
     store = get_vector_store()
     store.delete_document_chunks(doc.user_id, doc.id)
     store.upsert_chunks(chroma_ids, embeddings, chroma_docs, chroma_metas)
-
-    repo.replace_chunks(doc.id, chunk_models)
     doc.raw_text = full_text
     doc.page_count = max(1, len(pages))
     doc.word_count = len(full_text.split())
@@ -363,8 +449,21 @@ def index_document_pages(
     return repo.save(doc)
 
 
+def _read_text_file(path: Path) -> list[tuple[int, str]]:
+    raw = path.read_bytes()
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        txt = raw.decode("latin-1")
+    return [(1, txt)]
+
+
 async def process_document_job(db: Session, doc_id: str, user_id: str) -> Document | None:
-    """Process an uploaded file, URL, or raw note document end-to-end."""
+    """Process an uploaded file, URL, or raw note document end-to-end.
+
+    CPU/IO-heavy steps (PDF parsing, OCR, embedding, vector writes) run in a worker thread so
+    the event loop keeps serving other users.
+    """
     repo = DocumentRepository(db)
     doc = repo.get_for_user(doc_id, user_id)
     if not doc:
@@ -377,16 +476,11 @@ async def process_document_job(db: Session, doc_id: str, user_id: str) -> Docume
     try:
         extra_meta: dict[str, Any] = {}
         if doc.source_type == "pdf" and doc.storage_path:
-            pages, extra_meta = extract_from_pdf(Path(doc.storage_path))
+            pages, extra_meta = await asyncio.to_thread(extract_from_pdf, Path(doc.storage_path))
         elif doc.source_type == "image" and doc.storage_path:
-            pages, extra_meta = extract_from_image(Path(doc.storage_path))
+            pages, extra_meta = await asyncio.to_thread(extract_from_image, Path(doc.storage_path))
         elif doc.source_type == "text" and doc.storage_path:
-            raw = Path(doc.storage_path).read_bytes()
-            try:
-                txt = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                txt = raw.decode("latin-1")
-            pages = [(1, txt)]
+            pages = await asyncio.to_thread(_read_text_file, Path(doc.storage_path))
         elif doc.source_type == "url" and doc.source_url:
             fetched_title, pages, extra_meta = await extract_from_url(doc.source_url)
             if not doc.title or doc.title == doc.source_url:
@@ -394,11 +488,20 @@ async def process_document_job(db: Session, doc_id: str, user_id: str) -> Docume
         elif doc.source_type in ("notes", "text") and doc.raw_text:
             pages = [(1, doc.raw_text)]
         else:
-            raise ValueError("Document source content is missing.")
+            raise IngestionError("Document source content is missing.")
 
-        return index_document_pages(db, doc, pages, extra_meta=extra_meta)
+        return await asyncio.to_thread(index_document_pages, db, doc, pages, extra_meta)
     except Exception as exc:
-        logger.error("Document processing failed for %s: %s", doc_id, exc)
+        if isinstance(exc, IngestionError):
+            message = str(exc)
+            logger.warning("Document %s rejected: %s", doc_id, message)
+        else:
+            message = GENERIC_PROCESSING_ERROR
+            logger.exception("Document processing failed for %s", doc_id)
+        db.rollback()
+        doc = repo.get_for_user(doc_id, user_id)
+        if not doc:
+            return None
         doc.status = "failed"
-        doc.error_message = str(exc)
+        doc.error_message = message
         return repo.save(doc)

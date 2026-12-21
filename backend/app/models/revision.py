@@ -22,7 +22,9 @@ class RevisionItem(Base):
     interval_days: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     ease_factor: Mapped[float] = mapped_column(Float, default=2.5, nullable=False)
     last_recall_quality: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     next_review_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True, nullable=False
     )

@@ -110,7 +110,9 @@ class AnalyticsService:
         docs = self.doc_repo.list_for_user(user_id, limit=50)
         nodes = self.syllabus_repo.list_for_user(user_id)
         masteries = self.mastery_engine.list_explainable(user_id)
-        revisions = [self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)]
+        revisions = [
+            self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)
+        ]
         study_logs = self.study_repo.list_for_user(user_id, limit=500)
         weekly, active_dates = self._build_weekly_activity(user_id)
         current_streak, _ = self._compute_streaks(active_dates)
@@ -118,12 +120,14 @@ class AnalyticsService:
         total_minutes = sum(s.duration_minutes for s in study_logs)
         total_topics = len(nodes)
         topics_completed = sum(1 for n in nodes if n.is_completed)
-        avg_mastery = (
-            sum(m.mastery_score for m in masteries) / len(masteries) if masteries else 0.0
-        )
+        avg_mastery = sum(m.mastery_score for m in masteries) / len(masteries) if masteries else 0.0
         if total_topics > 0:
             syllabus_pct = (topics_completed / total_topics) * 100.0
-            overall_progress = round(0.5 * syllabus_pct + 0.5 * avg_mastery, 1) if masteries else round(syllabus_pct, 1)
+            overall_progress = (
+                round(0.5 * syllabus_pct + 0.5 * avg_mastery, 1)
+                if masteries
+                else round(syllabus_pct, 1)
+            )
         else:
             overall_progress = round(avg_mastery, 1)
 
@@ -227,7 +231,8 @@ class AnalyticsService:
             total_topics=total_topics,
             topics_requiring_attention=len(attention),
             current_streak_days=current_streak,
-            upcoming_revisions_count=len(due_today) + len([r for r in revisions if r.bucket == "upcoming"]),
+            upcoming_revisions_count=len(due_today)
+            + len([r for r in revisions if r.bucket == "upcoming"]),
             overdue_revisions_count=len(overdue),
             documents_count=len(docs),
             recent_documents=[
@@ -254,10 +259,13 @@ class AnalyticsService:
         current_streak, longest_streak = self._compute_streaks(active_dates)
         study_logs = self.study_repo.list_for_user(user_id, limit=500)
         sessions = [
-            s for s in self.practice_repo.list_sessions(user_id, limit=50)
+            s
+            for s in self.practice_repo.list_sessions(user_id, limit=50)
             if s.status == "submitted" and s.total_marks > 0
         ]
-        revisions = [self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)]
+        revisions = [
+            self.revision_scheduler.to_out(r) for r in self.revision_repo.list_for_user(user_id)
+        ]
 
         accuracy_trend = [
             {

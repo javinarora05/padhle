@@ -1,14 +1,17 @@
+# Production-style stack. Required: create a .env next to this file with at least
+#   SECRET_KEY=<python -c "import secrets; print(secrets.token_urlsafe(48))">
+#   POSTGRES_PASSWORD=<strong password>
+# Only the web frontend is published on the host; Postgres, Ollama and the API stay on the
+# internal network.
+
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: padhle_postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-padhle}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-padhle_secret}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-padhle_beta}
-    ports:
-      - "5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -16,48 +19,74 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks: [internal]
 
   ollama:
-    image: ollama/ollama:latest
-    container_name: padhle_ollama
+    image: ollama/ollama:latest  # pin to the version you have tested
     restart: unless-stopped
-    ports:
-      - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    networks: [internal]
+    # Uncomment to use an NVIDIA GPU (requires nvidia-container-toolkit):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+
+  # One-shot job that makes sure the default model is present before the API needs it.
+  ollama-pull:
+    image: ollama/ollama:latest  # pin to the version you have tested
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c", "sleep 3 && ollama pull ${OLLAMA_DEFAULT_MODEL:-qwen2.5:3b}"]
+    restart: "no"
+    networks: [internal]
 
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: padhle_backend
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-padhle}:${POSTGRES_PASSWORD:-padhle_secret}@postgres:5432/${POSTGRES_DB:-padhle_beta}
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-padhle}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-padhle_beta}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_DEFAULT_MODEL: ${OLLAMA_DEFAULT_MODEL:-qwen2.5:3b}
-      SECRET_KEY: ${SECRET_KEY:-change-this-in-production-min-32-chars}
-      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
-      UPLOAD_DIR: /app/data/uploads
-      CHROMA_DIR: /app/data/chroma
-    ports:
-      - "8000:8000"
+      ALLOWED_MODELS: ${ALLOWED_MODELS:-}
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      # nginx (frontend container) is the only proxy in front of the API.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
     volumes:
       - backend_data:/app/data
+    networks: [internal]
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: padhle_frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "8080:80"
+      - "${PUBLIC_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [internal]
+
+networks:
+  internal:
 
 volumes:
   pg_data:

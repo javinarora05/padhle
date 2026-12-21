@@ -33,8 +33,7 @@ class LLMProvider(ABC):
     """Configurable model provider abstraction."""
 
     @abstractmethod
-    async def health_check(self, preferred_model: str | None = None) -> LLMHealth:
-        ...
+    async def health_check(self, preferred_model: str | None = None) -> LLMHealth: ...
 
     @abstractmethod
     async def generate(
@@ -87,7 +86,9 @@ def _extract_json_payload(raw: str) -> str:
 
 
 class OllamaProvider(LLMProvider):
-    """Local Ollama HTTP API provider with configurable models and graceful fallback."""
+    """Local Ollama HTTP API provider using /api/chat with configurable limits and fallback."""
+
+    _VALID_ROLES = {"system", "user", "assistant"}
 
     def __init__(
         self,
@@ -95,11 +96,20 @@ class OllamaProvider(LLMProvider):
         default_model: str | None = None,
         timeout_seconds: int | None = None,
         num_ctx: int | None = None,
+        num_predict: int | None = None,
+        structured_num_predict: int | None = None,
     ):
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
         self.default_model = default_model or settings.OLLAMA_DEFAULT_MODEL
         self.timeout = timeout_seconds or settings.OLLAMA_TIMEOUT_SECONDS
         self.num_ctx = num_ctx or settings.OLLAMA_NUM_CTX
+        self.num_predict = num_predict or settings.OLLAMA_NUM_PREDICT
+        self.structured_num_predict = (
+            structured_num_predict or settings.OLLAMA_STRUCTURED_NUM_PREDICT
+        )
+
+    def _chat_timeout(self) -> httpx.Timeout:
+        return httpx.Timeout(timeout=float(self.timeout), connect=5.0)
 
     async def list_models(self) -> list[str]:
         async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=0.6)) as client:
@@ -108,7 +118,16 @@ class OllamaProvider(LLMProvider):
             data = resp.json()
             return [m["name"] for m in data.get("models", []) if "name" in m]
 
+    @staticmethod
+    def is_model_allowed(model: str | None) -> bool:
+        allowlist = settings.allowed_models_list
+        return not model or not allowlist or model in allowlist
+
     def _resolve_model(self, requested: str | None, available: list[str]) -> str:
+        if requested and not self.is_model_allowed(requested):
+            # Users may not force arbitrary (e.g. huge) models onto the shared GPU.
+            logger.info("Ignoring non-allowlisted model request %r", requested)
+            requested = None
         candidates = [requested, self.default_model, *settings.fallback_models_list]
         for cand in candidates:
             if not cand:
@@ -153,16 +172,77 @@ class OllamaProvider(LLMProvider):
             return self._resolve_model(requested, available)
         except LLMUnavailableError:
             raise
+        except httpx.TimeoutException as exc:
+            raise LLMUnavailableError(
+                f"Timed out checking available Ollama models at {self.base_url}."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            raise LLMUnavailableError(
+                f"Ollama model discovery failed with HTTP {exc.response.status_code}."
+            ) from exc
         except Exception as exc:
             raise LLMUnavailableError(f"Ollama is unavailable at {self.base_url}: {exc}") from exc
 
+    @classmethod
+    def _normalize_messages(cls, messages: list[dict[str, str]]) -> list[dict[str, str]]:
+        normalized: list[dict[str, str]] = []
+        for msg in messages:
+            role = (msg.get("role") or "user").strip().lower()
+            if role not in cls._VALID_ROLES:
+                role = "user"
+            content = (msg.get("content") or "").strip()
+            if content:
+                normalized.append({"role": role, "content": content})
+        if not normalized:
+            raise ValueError("At least one non-empty message is required.")
+        return normalized
+
     @staticmethod
-    def _build_messages(prompt: str, system_prompt: str) -> list[dict[str, str]]:
+    def _build_messages(
+        prompt: str,
+        system_prompt: str = "",
+        history: list[dict[str, str]] | None = None,
+    ) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = []
         if system_prompt.strip():
             messages.append({"role": "system", "content": system_prompt.strip()})
+        if history:
+            for item in history:
+                role = (item.get("role") or "").strip().lower()
+                content = (item.get("content") or "").strip()
+                if role in ("user", "assistant") and content:
+                    messages.append({"role": role, "content": content})
         messages.append({"role": "user", "content": prompt})
         return messages
+
+    async def _post_chat(self, payload: dict, chosen_model: str, operation: str) -> str:
+        try:
+            async with httpx.AsyncClient(timeout=self._chat_timeout()) as client:
+                resp = await client.post(f"{self.base_url}/api/chat", json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.TimeoutException as exc:
+            raise LLMUnavailableError(
+                f"Ollama {operation} timed out after {self.timeout}s for model '{chosen_model}'."
+            ) from exc
+        except httpx.ConnectError as exc:
+            raise LLMUnavailableError(
+                f"Could not connect to Ollama at {self.base_url} during {operation}."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:300].strip() if exc.response is not None else str(exc)
+            raise LLMUnavailableError(
+                f"Ollama {operation} returned HTTP {exc.response.status_code} ({chosen_model}): {detail}"
+            ) from exc
+        except Exception as exc:
+            raise LLMUnavailableError(f"Ollama {operation} failed ({chosen_model}): {exc}") from exc
+
+        content = data.get("message", {}).get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            raise LLMUnavailableError(
+                f"Ollama {operation} returned an empty response for model '{chosen_model}'."
+            )
+        return content.strip()
 
     async def generate(
         self,
@@ -183,26 +263,20 @@ class OllamaProvider(LLMProvider):
         model: str | None = None,
         temperature: float = 0.2,
     ) -> tuple[str, str]:
+        normalized = self._normalize_messages(messages)
         chosen = await self._choose_model(model)
         payload = {
             "model": chosen,
-            "messages": messages,
+            "messages": normalized,
             "stream": False,
             "options": {
                 "temperature": temperature,
                 "num_ctx": self.num_ctx,
-                "num_predict": 1024,
+                "num_predict": self.num_predict,
             },
         }
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                msg = data.get("message", {}).get("content", "")
-                return msg.strip(), chosen
-        except Exception as exc:
-            raise LLMUnavailableError(f"Ollama chat failed ({chosen}): {exc}") from exc
+        reply = await self._post_chat(payload, chosen, "chat")
+        return reply, chosen
 
     async def generate_structured(
         self,
@@ -212,6 +286,7 @@ class OllamaProvider(LLMProvider):
         model: str | None = None,
         temperature: float = 0.1,
         max_retries: int = 2,
+        history: list[dict[str, str]] | None = None,
     ) -> tuple[T, str]:
         chosen = await self._choose_model(model)
         json_schema = schema.model_json_schema()
@@ -225,20 +300,17 @@ class OllamaProvider(LLMProvider):
         for attempt in range(max_retries + 1):
             payload = {
                 "model": chosen,
-                "messages": self._build_messages(current_prompt, base_system),
+                "messages": self._build_messages(current_prompt, base_system, history=history),
                 "format": json_schema,
                 "stream": False,
                 "options": {
                     "temperature": temperature,
                     "num_ctx": self.num_ctx,
-                    "num_predict": 1536,
+                    "num_predict": self.structured_num_predict,
                 },
             }
+            raw = await self._post_chat(payload, chosen, "structured generation")
             try:
-                async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                    resp.raise_for_status()
-                    raw = resp.json().get("message", {}).get("content", "")
                 extracted = _extract_json_payload(raw)
                 parsed = schema.model_validate_json(extracted)
                 return parsed, chosen
@@ -249,8 +321,6 @@ class OllamaProvider(LLMProvider):
                     f"{prompt}\n\nYour previous JSON failed schema validation with error:\n{exc}\n"
                     "Fix the JSON structure and return ONLY valid JSON."
                 )
-            except Exception as exc:
-                raise LLMUnavailableError(f"Ollama structured call failed ({chosen}): {exc}") from exc
 
         raise ValueError(f"Model output could not satisfy {schema.__name__}: {last_err}")
 

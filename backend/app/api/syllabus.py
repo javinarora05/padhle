@@ -53,12 +53,16 @@ def create_node(
     if payload.parent_id:
         parent = repo.get_for_user(payload.parent_id, current_user.id)
         if not parent:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent topic not found.")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Parent topic not found."
+            )
 
     if payload.source_document_id:
         doc = DocumentRepository(db).get_for_user(payload.source_document_id, current_user.id)
         if not doc:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source document not found.")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Source document not found."
+            )
 
     node = repo.create(
         SyllabusNode(
@@ -86,7 +90,9 @@ def update_node(
     repo = SyllabusRepository(db)
     node = repo.get_for_user(node_id, current_user.id)
     if not node:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Syllabus node not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Syllabus node not found."
+        )
 
     updates = payload.model_dump(exclude_unset=True)
     if "parent_id" in updates and updates["parent_id"] is not None:
@@ -111,5 +117,7 @@ def delete_node(
     repo = SyllabusRepository(db)
     node = repo.get_for_user(node_id, current_user.id)
     if not node:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Syllabus node not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Syllabus node not found."
+        )
     repo.delete(node)
