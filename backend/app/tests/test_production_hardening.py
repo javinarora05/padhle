@@ -361,3 +361,28 @@ def test_model_allowlist_ignores_unlisted_models(monkeypatch):
     assert provider._resolve_model("llama3.1:70b", available) == "qwen2.5:3b"
     monkeypatch.setattr(settings, "ALLOWED_MODELS", "")
     assert provider._resolve_model("llama3.1:70b", available) == "llama3.1:70b"
+
+
+# --------------------------------------------------------------------------- syllabus sampling
+
+
+def test_syllabus_sampling_covers_every_document_end_to_end():
+    from types import SimpleNamespace
+
+    from app.services.syllabus_service import sample_chunks_for_outline
+
+    chunks = [
+        SimpleNamespace(
+            document_id=doc,
+            chunk_index=i,
+            section_title=f"{doc} Chapter {i // 20}" if i % 20 == 0 else None,
+        )
+        for doc in ("A", "B", "C")
+        for i in range(200)
+    ]
+    picked = sample_chunks_for_outline(chunks, 30)
+    assert len(picked) == 30
+    assert {c.document_id for c in picked} == {"A", "B", "C"}
+    # Every document contributes chunks from its last stretch, not just its opening pages.
+    for doc in ("A", "B", "C"):
+        assert max(c.chunk_index for c in picked if c.document_id == doc) >= 150

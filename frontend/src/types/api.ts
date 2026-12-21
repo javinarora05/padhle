@@ -10,6 +10,8 @@ export interface User {
 export interface TokenResponse {
   access_token: string
   token_type: string
+  /** Access-token lifetime in seconds. */
+  expires_in?: number
   user: User
 }
 

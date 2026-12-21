@@ -74,6 +74,17 @@ Open `http://localhost:8080`. Only the web container is published; Postgres, Oll
 internal network. The default model is pulled automatically on first start. For internet-facing deployments,
 terminate TLS in front of the web container and enable the HSTS header in `frontend/nginx.conf`.
 
+**Backups:** `./scripts/backup.sh` dumps Postgres and archives uploads + the vector index into
+`./backups/<timestamp>/` (verified with checksums, pruned after 30 days). Schedule it daily with cron;
+restore steps are at the top of the script.
+
+**Error tracking (optional):** set `SENTRY_DSN` to send unhandled backend errors to Sentry or any
+Sentry-compatible service. User identity, request bodies, local variables and SQL parameters are never sent.
+
+**Sessions:** sign-in issues a 15-minute access token kept only in browser memory plus an HttpOnly,
+SameSite=Strict refresh cookie (30 days) that rotates on every use. Signing out revokes the session
+server-side immediately, and replaying an old refresh token revokes the whole session.
+
 > Uploads are processed in the background: the API answers `202 Accepted` with `status: "pending"`
 > and the Materials page polls until the document is `completed` or `failed`.
 

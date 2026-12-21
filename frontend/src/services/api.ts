@@ -18,18 +18,45 @@ import type {
   User,
 } from '../types/api'
 
-const TOKEN_KEY = 'padhle_beta_token'
+import { createSSEParser } from './sse'
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
+// ---------------------------------------------------------------------------- session state
+//
+// The short-lived access token lives only in memory (never localStorage, so XSS can't lift a
+// long-lived credential). The long-lived refresh token is an HttpOnly cookie that JS never sees;
+// POST /api/auth/refresh trades it for a new access token.
+
+const LEGACY_TOKEN_KEY = 'padhle_beta_token'
+try {
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
+} catch {
+  /* storage unavailable */
 }
 
-export function setStoredToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token)
-  } else {
-    localStorage.removeItem(TOKEN_KEY)
+let accessToken: string | null = null
+let accessTokenExpiresAt = 0
+let refreshInFlight: Promise<TokenResponse | null> | null = null
+
+/** Refresh this long before expiry so requests never race the deadline. */
+const EXPIRY_SKEW_MS = 60_000
+const CSRF_HEADERS = { 'X-Padhle-CSRF': '1' }
+
+export function getAccessToken(): string | null {
+  return accessToken
+}
+
+export function setSession(res: TokenResponse | null): void {
+  if (!res) {
+    accessToken = null
+    accessTokenExpiresAt = 0
+    return
   }
+  accessToken = res.access_token
+  accessTokenExpiresAt = Date.now() + (res.expires_in ?? 900) * 1000
+}
+
+export function clearSession(): void {
+  setSession(null)
 }
 
 export class ApiError extends Error {
@@ -41,7 +68,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Window event fired when the server rejects our token; AuthContext signs the user out. */
+/** Window event fired when the session can't be recovered; AuthContext signs the user out. */
 export const UNAUTHORIZED_EVENT = 'padhle:unauthorized'
 
 export const DEFAULT_TIMEOUT_MS = 30_000
@@ -50,24 +77,54 @@ export const LLM_TIMEOUT_MS = 10 * 60_000
 /** Uploads and URL imports: transfer + enqueue only (processing happens in the background). */
 export const UPLOAD_TIMEOUT_MS = 2 * 60_000
 
-const AUTH_EXEMPT_PATHS = ['/api/auth/login', '/api/auth/register']
+/** Endpoints whose 401 means "bad credentials", not "session expired". */
+const NO_REFRESH_PATHS = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh', '/api/auth/logout']
 
 interface RequestOptions extends RequestInit {
   timeoutMs?: number
 }
 
-function handleUnauthorized(path: string): void {
-  if (AUTH_EXEMPT_PATHS.some((p) => path.startsWith(p))) return
-  if (getStoredToken()) setStoredToken(null)
+/**
+ * Exchange the refresh cookie for a new access token. Single-flight: concurrent callers share one
+ * request, which matters because the server rotates (and invalidates) the refresh token each time.
+ */
+export function refreshSession(): Promise<TokenResponse | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: CSRF_HEADERS,
+        })
+        if (!res.ok) {
+          clearSession()
+          return null
+        }
+        const data = (await res.json()) as TokenResponse
+        setSession(data)
+        return data
+      } catch {
+        return null
+      } finally {
+        refreshInFlight = null
+      }
+    })()
+  }
+  return refreshInFlight
+}
+
+function signalUnauthorized(): void {
+  clearSession()
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
 }
 
-async function rawFetch(path: string, init: RequestOptions = {}): Promise<Response> {
+/** One fetch attempt with the current token and a timeout covering the response headers. */
+async function send(path: string, init: RequestOptions): Promise<Response> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...rest } = init
-  const token = getStoredToken()
   const headers = new Headers(rest.headers)
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`)
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
   }
   if (rest.body !== undefined && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -80,12 +137,16 @@ async function rawFetch(path: string, init: RequestOptions = {}): Promise<Respon
     controller.abort()
   }, timeoutMs)
   const onExternalAbort = () => controller.abort()
+  if (externalSignal?.aborted) controller.abort()
   externalSignal?.addEventListener('abort', onExternalAbort)
 
   try {
-    const res = await fetch(path, { ...rest, headers, signal: controller.signal })
-    if (res.status === 401) handleUnauthorized(path)
-    return res
+    return await fetch(path, {
+      credentials: 'same-origin',
+      ...rest,
+      headers,
+      signal: controller.signal,
+    })
   } catch (err) {
     if (timedOut) {
       throw new ApiError(
@@ -101,45 +162,192 @@ async function rawFetch(path: string, init: RequestOptions = {}): Promise<Respon
   }
 }
 
-async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  const res = await rawFetch(path, init)
-  if (res.status === 204) {
-    return undefined as T
+/**
+ * Authenticated fetch: refreshes proactively near expiry, and on a 401 refreshes once and retries
+ * the original request. If the session can't be recovered the app is told to sign out.
+ */
+async function authedFetch(path: string, init: RequestOptions = {}): Promise<Response> {
+  const refreshable = !NO_REFRESH_PATHS.some((p) => path.startsWith(p))
+  if (refreshable && accessToken && Date.now() > accessTokenExpiresAt - EXPIRY_SKEW_MS) {
+    await refreshSession()
   }
-  const text = await res.text()
+
+  let res = await send(path, init)
+  if (res.status !== 401 || !refreshable) return res
+
+  const refreshed = await refreshSession()
+  if (refreshed) {
+    res = await send(path, init)
+    if (res.status !== 401) return res
+  }
+  signalUnauthorized()
+  return res
+}
+
+async function errorFromResponse(res: Response): Promise<ApiError> {
+  const text = await res.text().catch(() => '')
   let parsed: unknown = null
   try {
     parsed = text ? JSON.parse(text) : null
   } catch {
     parsed = text
   }
-
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`
-    if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
-      const raw = (parsed as { detail: unknown }).detail
-      // FastAPI validation errors return an array of {msg, loc}
-      detail = Array.isArray(raw)
-        ? raw.map((d) => (d && typeof d === 'object' && 'msg' in d ? String(d.msg) : String(d))).join('; ')
-        : String(raw)
-    }
-    throw new ApiError(detail, res.status)
+  let detail = `Request failed (${res.status})`
+  if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
+    const raw = (parsed as { detail: unknown }).detail
+    // FastAPI validation errors return an array of {msg, loc}
+    detail = Array.isArray(raw)
+      ? raw.map((d) => (d && typeof d === 'object' && 'msg' in d ? String(d.msg) : String(d))).join('; ')
+      : String(raw)
   }
-  return parsed as T
+  return new ApiError(detail, res.status)
+}
+
+async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const res = await authedFetch(path, init)
+  if (!res.ok) throw await errorFromResponse(res)
+  if (res.status === 204) {
+    return undefined as T
+  }
+  const text = await res.text()
+  try {
+    return (text ? JSON.parse(text) : null) as T
+  } catch {
+    return text as T
+  }
+}
+
+// ---------------------------------------------------------------------------- tutor streaming
+
+export interface AskPayload {
+  question: string
+  difficulty_level: string
+  step_by_step: boolean
+  include_examples: boolean
+  document_ids?: string[]
+  model?: string
+}
+
+export interface AskStreamHandlers {
+  onUserMessage?: (msg: ChatMessage) => void
+  onDelta?: (text: string) => void
+  onAssistantMessage?: (msg: ChatMessage) => void
+}
+
+/**
+ * POST a question and consume the Server-Sent Events answer stream. Resolves with the final
+ * assistant message; rejects with ApiError (server error event, HTTP error, timeout) or an
+ * AbortError DOMException when the caller's signal aborts.
+ */
+async function askStream(
+  sessionId: string,
+  payload: AskPayload,
+  handlers: AskStreamHandlers = {},
+  signal?: AbortSignal
+): Promise<ChatMessage> {
+  // This controller spans the whole stream (send()'s own timer only covers the headers).
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, LLM_TIMEOUT_MS)
+  const onExternalAbort = () => controller.abort()
+  if (signal?.aborted) controller.abort()
+  signal?.addEventListener('abort', onExternalAbort)
+
+  try {
+    const res = await authedFetch(`/api/tutor/sessions/${sessionId}/ask/stream`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      headers: { Accept: 'text/event-stream' },
+      timeoutMs: LLM_TIMEOUT_MS,
+      signal: controller.signal,
+    })
+    if (!res.ok) throw await errorFromResponse(res)
+    if (!res.body) throw new ApiError('Streaming is not supported by this browser.', 0)
+
+    let final: ChatMessage | null = null
+    let streamError: ApiError | null = null
+    const parser = createSSEParser(({ event, data }) => {
+      if (final || streamError) return
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(data)
+      } catch {
+        return
+      }
+      if (event === 'user_message') handlers.onUserMessage?.(parsed as ChatMessage)
+      else if (event === 'delta') handlers.onDelta?.((parsed as { text?: string }).text ?? '')
+      else if (event === 'assistant_message') {
+        final = parsed as ChatMessage
+        handlers.onAssistantMessage?.(final)
+      } else if (event === 'error') {
+        streamError = new ApiError(
+          (parsed as { detail?: string }).detail || 'The tutor could not finish this answer.',
+          500
+        )
+      }
+    })
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        parser.push(decoder.decode(value, { stream: true }))
+        if (final || streamError) break
+      }
+      parser.push(decoder.decode())
+      parser.flush()
+    } finally {
+      reader.cancel().catch(() => {})
+    }
+
+    if (streamError) throw streamError
+    if (!final) throw new ApiError('The answer stream ended unexpectedly. Please try again.', 0)
+    return final
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError('The tutor took longer than 10 minutes and the answer was cancelled.', 408)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onExternalAbort)
+  }
 }
 
 export const api = {
   auth: {
-    register: (payload: { email: string; full_name: string; password: string }) =>
-      request<TokenResponse>('/api/auth/register', {
+    register: async (payload: { email: string; full_name: string; password: string }) => {
+      const res = await request<TokenResponse>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
-      }),
-    login: (payload: { email: string; password: string }) =>
-      request<TokenResponse>('/api/auth/login', {
+      })
+      setSession(res)
+      return res
+    },
+    login: async (payload: { email: string; password: string }) => {
+      const res = await request<TokenResponse>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify(payload),
-      }),
+      })
+      setSession(res)
+      return res
+    },
+    /** Restore or extend the session from the HttpOnly refresh cookie; null when signed out. */
+    refresh: refreshSession,
+    logout: async () => {
+      try {
+        await send('/api/auth/logout', { method: 'POST', headers: CSRF_HEADERS })
+      } catch {
+        /* best effort: the local session is cleared regardless */
+      } finally {
+        clearSession()
+      }
+    },
     me: () => request<User>('/api/auth/me'),
   },
 
@@ -228,21 +436,12 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     getSession: (id: string) => request<ChatSessionDetail>(`/api/tutor/sessions/${id}`),
-    ask: (
-      sessionId: string,
-      payload: {
-        question: string
-        difficulty_level: string
-        step_by_step: boolean
-        include_examples: boolean
-        document_ids?: string[]
-        model?: string
-      }
-    ) =>
+    ask: (sessionId: string, payload: AskPayload) =>
       request<{ user_message: ChatMessage; assistant_message: ChatMessage }>(
         `/api/tutor/sessions/${sessionId}/ask`,
         { method: 'POST', body: JSON.stringify(payload), timeoutMs: LLM_TIMEOUT_MS }
       ),
+    askStream,
     deleteSession: (id: string) => request<void>(`/api/tutor/sessions/${id}`, { method: 'DELETE' }),
   },
 
@@ -312,7 +511,7 @@ export const api = {
   resources: {
     studyPack: () => request<StudyPack>('/api/resources/study-pack'),
     exportMarkdown: async () => {
-      const res = await rawFetch('/api/resources/export-markdown')
+      const res = await authedFetch('/api/resources/export-markdown')
       if (!res.ok) throw new ApiError('Failed to export study pack', res.status)
       return res.text()
     },

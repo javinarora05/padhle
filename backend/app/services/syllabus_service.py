@@ -30,6 +30,44 @@ class GeneratedSyllabusPayload(BaseModel):
     subjects: list[GeneratedTopicItem] = Field(default_factory=list)
 
 
+SYLLABUS_SCAN_LIMIT = 5000
+SYLLABUS_PROMPT_CHUNKS = 30
+
+
+def sample_chunks_for_outline(chunks: list, budget: int) -> list:
+    """Pick up to `budget` chunks that represent every document end to end.
+
+    The prompt can't hold a whole library, so take a fair share per document, always keeping
+    chunks that open a new section (they carry the outline), then fill the rest of each share
+    with evenly spaced chunks so later chapters are represented too.
+    """
+    if len(chunks) <= budget:
+        return list(chunks)
+    by_doc: dict[str, list] = {}
+    for c in chunks:
+        by_doc.setdefault(c.document_id, []).append(c)
+    for doc_chunks in by_doc.values():
+        doc_chunks.sort(key=lambda c: c.chunk_index)
+
+    share = max(1, budget // len(by_doc))
+    picked: list = []
+    for doc_chunks in by_doc.values():
+        headings, seen_sections = [], set()
+        for c in doc_chunks:
+            if c.section_title and c.section_title not in seen_sections:
+                seen_sections.add(c.section_title)
+                headings.append(c)
+        chosen = headings[:share]
+        remaining = share - len(chosen)
+        if remaining > 0:
+            pool = [c for c in doc_chunks if c not in chosen]
+            if pool:
+                step = len(pool) / remaining
+                chosen += [pool[int(i * step)] for i in range(min(remaining, len(pool)))]
+        picked.extend(sorted(chosen, key=lambda c: c.chunk_index))
+    return picked[:budget]
+
+
 class SyllabusService:
     def __init__(self, db: Session):
         self.db = db
@@ -193,7 +231,9 @@ class SyllabusService:
             )
 
         doc_ids = [d.id for d in completed_docs]
-        chunks = self.doc_repo.get_chunks_for_user(user_id, document_ids=doc_ids, limit=80)
+        chunks = self.doc_repo.get_chunks_for_user(
+            user_id, document_ids=doc_ids, limit=SYLLABUS_SCAN_LIMIT
+        )
         if not chunks:
             raise ValueError("No text chunks available to generate a syllabus.")
 
@@ -202,7 +242,7 @@ class SyllabusService:
         if replace_existing:
             self.syllabus_repo.clear_for_user(user_id)
 
-        sample_chunks = chunks[:30]
+        sample_chunks = sample_chunks_for_outline(chunks, SYLLABUS_PROMPT_CHUNKS)
         excerpt_text = "\n\n".join(
             f'<chunk id="{c.id}" doc_id="{c.document_id}" page="{c.page_number or 1}" '
             f'section="{c.section_title or ""}">\n{c.content[:550]}\n</chunk>'

@@ -33,6 +33,28 @@ from app.workers.ingestion_worker import recover_interrupted_jobs
 logger = get_logger(__name__)
 
 
+def _init_error_tracking() -> None:
+    """Send unhandled errors to Sentry (or any Sentry-compatible service) when configured."""
+    if not settings.SENTRY_DSN:
+        return
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=settings.SENTRY_DSN,
+        environment=settings.ENVIRONMENT,
+        release=f"padhle-beta@{app.version}",
+        traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+        # Never ship user identity, request bodies (student notes, passwords), local variables or
+        # SQL parameters; headers/cookies keep Sentry's default sensitive-value scrubbing.
+        data_collection={
+            "user_info": False,
+            "http_bodies": [],
+            "stack_frame_variables": False,
+            "database_query_data": False,
+        },
+    )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     setup_logging(settings.DEBUG, json_logs=not settings.is_development)
@@ -59,10 +81,12 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.is_development else None,
 )
 
+_init_error_tracking()
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=False,  # bearer tokens, no cookies
+    allow_credentials=True,  # refresh cookie on /api/auth (same-origin in production)
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     expose_headers=["X-Request-ID", "Retry-After"],

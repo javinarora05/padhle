@@ -23,16 +23,24 @@ const CHART_DEPS = new Set([
   'internmap',
 ])
 
+// Backend for the dev server and `vite preview` (used by the e2e suite against a production build).
+const API_PROXY_TARGET = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8000'
+const apiProxy = {
+  '/api': {
+    target: API_PROXY_TARGET,
+    changeOrigin: true,
+  },
+}
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-    },
+    proxy: apiProxy,
+  },
+  preview: {
+    port: 4173,
+    proxy: apiProxy,
   },
   build: {
     rolldownOptions: {

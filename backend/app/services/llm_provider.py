@@ -1,6 +1,7 @@
 import json
 import re
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -53,6 +54,24 @@ class LLMProvider(ABC):
         temperature: float = 0.2,
     ) -> tuple[str, str]:
         """Return (assistant_reply, model_used)."""
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        temperature: float = 0.2,
+    ) -> tuple[str, AsyncIterator[str]]:
+        """Return (model_used, async iterator of text deltas).
+
+        Default: non-streaming providers yield the whole reply as one delta. Raises
+        LLMUnavailableError before returning if the model can't be reached.
+        """
+        reply, used = await self.chat(messages, model=model, temperature=temperature)
+
+        async def _once() -> AsyncIterator[str]:
+            yield reply
+
+        return used, _once()
 
     @abstractmethod
     async def generate_structured(
@@ -277,6 +296,68 @@ class OllamaProvider(LLMProvider):
         }
         reply = await self._post_chat(payload, chosen, "chat")
         return reply, chosen
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        temperature: float = 0.2,
+    ) -> tuple[str, AsyncIterator[str]]:
+        normalized = self._normalize_messages(messages)
+        chosen = await self._choose_model(model)
+        payload = {
+            "model": chosen,
+            "messages": normalized,
+            "stream": True,
+            "options": {
+                "temperature": temperature,
+                "num_ctx": self.num_ctx,
+                "num_predict": self.num_predict,
+            },
+        }
+        client = httpx.AsyncClient(timeout=self._chat_timeout())
+        try:
+            request = client.build_request("POST", f"{self.base_url}/api/chat", json=payload)
+            resp = await client.send(request, stream=True)
+            if resp.status_code >= 400:
+                body = (await resp.aread())[:300].decode("utf-8", errors="replace")
+                await resp.aclose()
+                raise LLMUnavailableError(
+                    f"Ollama chat returned HTTP {resp.status_code} ({chosen}): {body}"
+                )
+        except LLMUnavailableError:
+            await client.aclose()
+            raise
+        except httpx.TimeoutException as exc:
+            await client.aclose()
+            raise LLMUnavailableError(f"Ollama chat timed out for model '{chosen}'.") from exc
+        except httpx.HTTPError as exc:
+            await client.aclose()
+            raise LLMUnavailableError(f"Could not connect to Ollama at {self.base_url}.") from exc
+
+        async def _deltas() -> AsyncIterator[str]:
+            try:
+                async for line in resp.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if data.get("error"):
+                        raise LLMUnavailableError(f"Ollama stream error: {data['error']}")
+                    piece = (data.get("message") or {}).get("content") or ""
+                    if piece:
+                        yield piece
+                    if data.get("done"):
+                        break
+            except httpx.HTTPError as exc:
+                raise LLMUnavailableError("Lost connection to Ollama mid-answer.") from exc
+            finally:
+                await resp.aclose()
+                await client.aclose()
+
+        return chosen, _deltas()
 
     async def generate_structured(
         self,

@@ -1,3 +1,4 @@
+from app.models.auth_session import AuthSession
 from app.models.chat import ChatMessage, ChatSession
 from app.models.document import Document, DocumentChunk
 from app.models.mastery import TopicMastery
@@ -8,6 +9,7 @@ from app.models.syllabus import SyllabusNode
 from app.models.user import User
 
 __all__ = [
+    "AuthSession",
     "User",
     "Document",
     "DocumentChunk",

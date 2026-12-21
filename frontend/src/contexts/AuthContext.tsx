@@ -1,44 +1,32 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, getStoredToken, setStoredToken, UNAUTHORIZED_EVENT } from '../services/api'
+import { api, clearSession, UNAUTHORIZED_EVENT } from '../services/api'
 import type { User } from '../types/api'
 import { AuthContext } from './useAuth'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken()))
+  // Until the refresh-cookie check resolves we don't know whether the visitor is signed in.
+  const [loading, setLoading] = useState<boolean>(true)
 
   const refreshUser = useCallback(async () => {
-    const token = getStoredToken()
-    if (!token) {
-      setUser(null)
-      setLoading(false)
-      return
-    }
     try {
-      const me = await api.auth.me()
-      setUser(me)
+      setUser(await api.auth.me())
     } catch {
-      setStoredToken(null)
+      clearSession()
       setUser(null)
     } finally {
       setLoading(false)
     }
   }, [])
 
+  // Restore the session from the HttpOnly refresh cookie (single-flight, so StrictMode's double
+  // effect shares one request and doesn't trip refresh-token rotation).
   useEffect(() => {
-    const token = getStoredToken()
-    if (!token) return
     let active = true
     api.auth
-      .me()
-      .then((me) => {
-        if (active) setUser(me)
-      })
-      .catch(() => {
-        if (active) {
-          setStoredToken(null)
-          setUser(null)
-        }
+      .refresh()
+      .then((res) => {
+        if (active) setUser(res?.user ?? null)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -48,7 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  // Any API call that returns 401 (expired/revoked token) signs the user out globally;
+  // Any request whose session can't be refreshed signs the user out globally;
   // ProtectedRoute then redirects to /login.
   useEffect(() => {
     const onUnauthorized = () => {
@@ -61,20 +49,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string) => {
     const res = await api.auth.login({ email, password })
-    setStoredToken(res.access_token)
     setUser(res.user)
   }
 
   const register = async (email: string, fullName: string, password: string) => {
     const res = await api.auth.register({ email, full_name: fullName, password })
-    setStoredToken(res.access_token)
     setUser(res.user)
   }
 
-  const logout = () => {
-    setStoredToken(null)
+  const logout = useCallback(async () => {
+    await api.auth.logout()
     setUser(null)
-  }
+  }, [])
 
   return (
     <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>

@@ -15,7 +15,11 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
     SECRET_KEY: str = "dev-only-change-in-production-padhle-beta-secret-key-32bytes"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    # Short-lived bearer token held only in browser memory; renewed via the refresh cookie.
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    # Multi-tab race tolerance: an just-rotated refresh token is still honoured this long.
+    REFRESH_REUSE_GRACE_SECONDS: int = 30
     ALGORITHM: str = "HS256"
 
     DATABASE_URL: str = "sqlite:///./data/padhle_beta.db"
@@ -49,6 +53,10 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DEVICE: str = "cpu"
     TESSERACT_CMD: str = ""
+
+    # Optional error tracking (Sentry-compatible DSN). Empty = disabled.
+    SENTRY_DSN: str = ""
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
 
     @property
     def is_development(self) -> bool:

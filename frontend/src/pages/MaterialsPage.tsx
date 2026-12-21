@@ -258,6 +258,8 @@ export function MaterialsPage() {
             {docs.map((doc) => (
               <div
                 key={doc.id}
+                data-testid="document-row"
+                data-status={doc.status}
                 className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 space-y-1">

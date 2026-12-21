@@ -6,6 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { AuthProvider } from '../contexts/AuthContext'
 import { ThemeProvider } from '../contexts/ThemeContext'
+import { clearSession } from '../services/api'
+
+const TEST_USER = {
+  id: 'u1',
+  email: 'student@example.com',
+  full_name: 'Aarav Sharma',
+  preferred_model: null,
+  study_goal_minutes_per_day: 45,
+  created_at: '2026-12-20T00:00:00Z',
+}
 
 function renderAt(route: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -25,6 +35,7 @@ function renderAt(route: string) {
 describe('Padhle-Beta Frontend', () => {
   beforeEach(() => {
     localStorage.clear()
+    clearSession()
     vi.restoreAllMocks()
   })
 
@@ -37,10 +48,15 @@ describe('Padhle-Beta Frontend', () => {
   })
 
   it('renders authenticated sidebar navigation, dashboard metrics, and toggles theme', async () => {
-    localStorage.setItem('padhle_beta_token', 'fake-jwt-token')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString()
+      if (url.endsWith('/api/auth/refresh')) {
+        return new Response(
+          JSON.stringify({ access_token: 'test-access-token', token_type: 'bearer', expires_in: 900, user: TEST_USER }),
+          { status: 200 }
+        )
+      }
       if (url.endsWith('/api/auth/me')) {
         return new Response(
           JSON.stringify({
@@ -127,10 +143,15 @@ describe('Padhle-Beta Frontend', () => {
   })
 
   it('hides practice answers until submission and renders structured evaluation after submit', async () => {
-    localStorage.setItem('padhle_beta_token', 'fake-jwt-token')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString()
+      if (url.endsWith('/api/auth/refresh')) {
+        return new Response(
+          JSON.stringify({ access_token: 'test-access-token', token_type: 'bearer', expires_in: 900, user: TEST_USER }),
+          { status: 200 }
+        )
+      }
       if (url.endsWith('/api/auth/me')) {
         return new Response(
           JSON.stringify({

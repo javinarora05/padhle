@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
@@ -6,6 +6,7 @@ import {
   MessageSquarePlus,
   Send,
   ShieldCheck,
+  Square,
   Trash2,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
@@ -20,7 +21,14 @@ import {
   Skeleton,
 } from '../components/ui'
 import { api, ApiError } from '../services/api'
-import type { Citation } from '../types/api'
+import type { ChatMessage, Citation } from '../types/api'
+
+/** The exchange currently streaming in, rendered before it's persisted in the session query. */
+interface PendingExchange {
+  question: string
+  userMessage: ChatMessage | null
+  text: string
+}
 
 export function TutorPage() {
   const [searchParams] = useSearchParams()
@@ -37,6 +45,12 @@ export function TutorPage() {
   const [selectedDocId, setSelectedDocId] = useState<string>('')
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [pending, setPending] = useState<PendingExchange | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  // Stop any in-flight stream when leaving the page.
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   const { data: sessions, isLoading: loadingSessions } = useQuery({
     queryKey: ['tutor-sessions'],
@@ -78,38 +92,71 @@ export function TutorPage() {
   })
 
   const askMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (asked: string) => {
+      const controller = new AbortController()
+      abortRef.current = controller
+      setErrorMsg(null)
+      setPending({ question: asked, userMessage: null, text: '' })
+
       let sid = activeSessionId
       if (!sid) {
         const created = await api.tutor.createSession({
-          title: question.slice(0, 50) || 'Study Session',
+          title: asked.slice(0, 50) || 'Study Session',
           difficulty_level: difficulty,
         })
         sid = created.id
         setActiveSessionId(sid)
       }
-      return api.tutor.ask(sid, {
-        question: question.trim(),
-        difficulty_level: difficulty,
-        step_by_step: stepByStep,
-        include_examples: includeExamples,
-        document_ids: selectedDocId ? [selectedDocId] : undefined,
-      })
+      try {
+        await api.tutor.askStream(
+          sid,
+          {
+            question: asked,
+            difficulty_level: difficulty,
+            step_by_step: stepByStep,
+            include_examples: includeExamples,
+            document_ids: selectedDocId ? [selectedDocId] : undefined,
+          },
+          {
+            onUserMessage: (m) => setPending((p) => (p ? { ...p, userMessage: m } : p)),
+            onDelta: (t) => setPending((p) => (p ? { ...p, text: p.text + t } : p)),
+          },
+          controller.signal
+        )
+      } finally {
+        // Swap the streamed bubble for the persisted messages without a flicker.
+        await queryClient.invalidateQueries({ queryKey: ['tutor-session', sid] })
+        setPending(null)
+        if (abortRef.current === controller) abortRef.current = null
+      }
     },
     onSuccess: () => {
       setQuestion('')
-      setErrorMsg(null)
-      void queryClient.invalidateQueries({ queryKey: ['tutor-session', activeSessionId] })
       void queryClient.invalidateQueries({ queryKey: ['tutor-sessions'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
-    onError: (err) => setErrorMsg(err instanceof ApiError ? err.message : 'Failed to ask tutor.'),
+    onError: (err) => {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setErrorMsg('Answer stopped. You can ask again or rephrase your question.')
+        return
+      }
+      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to ask tutor.')
+    },
   })
+
+  const isStreaming = askMutation.isPending
+
+  // Keep the newest text in view while it streams in.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [pending?.text, pending?.userMessage, sessionDetail?.messages.length])
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!question.trim() || askMutation.isPending) return
-    askMutation.mutate()
+    const asked = question.trim()
+    if (!asked || isStreaming) return
+    askMutation.mutate(asked)
   }
 
   return (
@@ -222,17 +269,17 @@ export function TutorPage() {
         {errorMsg && <AlertBanner variant="error" message={errorMsg} />}
 
         <Card className="flex min-h-[420px] flex-1 flex-col justify-between p-5">
-          <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-            {loadingDetail ? (
+          <div ref={scrollRef} className="max-h-[55vh] space-y-4 overflow-y-auto pr-1" aria-live="polite">
+            {loadingDetail && !pending ? (
               <Skeleton className="h-40" />
-            ) : !sessionDetail || sessionDetail.messages.length === 0 ? (
+            ) : (!sessionDetail || sessionDetail.messages.length === 0) && !pending ? (
               <EmptyState
                 icon={<Bot className="h-5 w-5" />}
                 title="Local AI Tutor Ready"
                 description="Ask questions about your uploaded notes, PDFs, or URLs. Answers cite verified chunks and admit when material is missing."
               />
             ) : (
-              sessionDetail.messages.map((msg) => (
+              (sessionDetail?.messages ?? []).map((msg) => (
                 <div
                   key={msg.id}
                   className={`flex flex-col ${
@@ -291,6 +338,36 @@ export function TutorPage() {
                 </div>
               ))
             )}
+            {pending && (
+              <>
+                {!sessionDetail?.messages.some((m) => m.id === pending.userMessage?.id) && (
+                  <div className="flex flex-col items-end">
+                    <div className="max-w-3xl rounded-3xl bg-[#161514] px-4 py-3 text-sm text-white dark:bg-[#F5F2EE] dark:text-[#161514]">
+                      <div className="whitespace-pre-wrap leading-relaxed">
+                        {pending.userMessage?.content ?? pending.question}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-col items-start" data-testid="tutor-streaming">
+                  <div className="max-w-3xl rounded-3xl border border-[#ECE5DE] bg-[#F5EFEA]/70 px-4 py-3 text-sm text-[#161514] dark:border-[#2C2824] dark:bg-[#121110] dark:text-[#F5F2EE]">
+                    {pending.text ? (
+                      <div className="whitespace-pre-wrap leading-relaxed">
+                        {pending.text}
+                        <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-[#6E6A66] align-text-bottom" />
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 py-1" aria-label="Tutor is thinking">
+                        <span className="h-2 w-2 animate-bounce rounded-full bg-[#6E6A66] [animation-delay:-0.3s]" />
+                        <span className="h-2 w-2 animate-bounce rounded-full bg-[#6E6A66] [animation-delay:-0.15s]" />
+                        <span className="h-2 w-2 animate-bounce rounded-full bg-[#6E6A66]" />
+                        <span className="ml-2 text-xs text-[#6E6A66]">Searching your materials...</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {selectedCitation && (
@@ -317,11 +394,20 @@ export function TutorPage() {
               placeholder="Ask your tutor a question grounded in your study materials..."
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              disabled={isStreaming}
+              aria-label="Your question"
             />
-            <Button type="submit" disabled={!question.trim() || askMutation.isPending}>
-              <Send className="h-4 w-4" />
-              {askMutation.isPending ? 'Thinking...' : 'Ask'}
-            </Button>
+            {isStreaming ? (
+              <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
+                <Square className="h-4 w-4" />
+                Stop
+              </Button>
+            ) : (
+              <Button type="submit" disabled={!question.trim()}>
+                <Send className="h-4 w-4" />
+                Ask
+              </Button>
+            )}
           </form>
         </Card>
       </div>

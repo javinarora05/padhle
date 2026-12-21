@@ -42,6 +42,9 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const { user, logout } = useAuth()
+  const signOut = () => {
+    void logout().finally(() => queryClient.clear())
+  }
   const { theme, toggleTheme } = useTheme()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -176,7 +179,7 @@ export function AppShell() {
             </NavLink>
 
             <button
-              onClick={logout}
+              onClick={signOut}
               title={`Sign out (${user?.full_name || 'Student'})`}
               aria-label="Sign out"
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D7CEFC] text-xs font-bold text-[#221A4A] transition-transform hover:scale-105 cursor-pointer"
@@ -238,7 +241,7 @@ export function AppShell() {
             </div>
 
             <button
-              onClick={logout}
+              onClick={signOut}
               className="flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-[#D94854] dark:bg-[#272420]"
             >
               <LogOut className="h-4 w-4" />
