@@ -156,6 +156,14 @@ class OllamaProvider(LLMProvider):
         except Exception as exc:
             raise LLMUnavailableError(f"Ollama is unavailable at {self.base_url}: {exc}") from exc
 
+    @staticmethod
+    def _build_messages(prompt: str, system_prompt: str) -> list[dict[str, str]]:
+        messages: list[dict[str, str]] = []
+        if system_prompt.strip():
+            messages.append({"role": "system", "content": system_prompt.strip()})
+        messages.append({"role": "user", "content": prompt})
+        return messages
+
     async def generate(
         self,
         prompt: str,
@@ -163,25 +171,11 @@ class OllamaProvider(LLMProvider):
         model: str | None = None,
         temperature: float = 0.2,
     ) -> tuple[str, str]:
-        chosen = await self._choose_model(model)
-        payload = {
-            "model": chosen,
-            "prompt": prompt,
-            "system": system_prompt,
-            "stream": False,
-            "options": {
-                "temperature": temperature,
-                "num_ctx": self.num_ctx,
-            },
-        }
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(f"{self.base_url}/api/generate", json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                return data.get("response", "").strip(), chosen
-        except Exception as exc:
-            raise LLMUnavailableError(f"Ollama generation failed ({chosen}): {exc}") from exc
+        return await self.chat(
+            messages=self._build_messages(prompt, system_prompt),
+            model=model,
+            temperature=temperature,
+        )
 
     async def chat(
         self,
@@ -197,6 +191,7 @@ class OllamaProvider(LLMProvider):
             "options": {
                 "temperature": temperature,
                 "num_ctx": self.num_ctx,
+                "num_predict": 1024,
             },
         }
         try:
@@ -230,20 +225,20 @@ class OllamaProvider(LLMProvider):
         for attempt in range(max_retries + 1):
             payload = {
                 "model": chosen,
-                "prompt": current_prompt,
-                "system": base_system,
+                "messages": self._build_messages(current_prompt, base_system),
                 "format": json_schema,
                 "stream": False,
                 "options": {
                     "temperature": temperature,
                     "num_ctx": self.num_ctx,
+                    "num_predict": 1536,
                 },
             }
             try:
                 async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    resp = await client.post(f"{self.base_url}/api/generate", json=payload)
+                    resp = await client.post(f"{self.base_url}/api/chat", json=payload)
                     resp.raise_for_status()
-                    raw = resp.json().get("response", "")
+                    raw = resp.json().get("message", {}).get("content", "")
                 extracted = _extract_json_payload(raw)
                 parsed = schema.model_validate_json(extracted)
                 return parsed, chosen
