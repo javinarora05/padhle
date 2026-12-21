@@ -16,10 +16,10 @@ import type { RevisionItem } from '../types/api'
 import { formatDateShort } from '../utils/format'
 
 const RECALL_OPTIONS = [
-  { score: 1, label: 'Forgot', desc: 'Reset to 1 day' },
-  { score: 3, label: 'Hard', desc: 'Recalled with effort' },
-  { score: 4, label: 'Good', desc: 'Solid recall' },
-  { score: 5, label: 'Easy', desc: 'Instant recall' },
+  { score: 1, label: 'Forgot', desc: 'Reset to 1 day', bg: 'bg-[#F4C9CE]/60 dark:bg-[#4B272D]' },
+  { score: 3, label: 'Hard', desc: 'Recalled with effort', bg: 'bg-[#F7D7BA]/65 dark:bg-[#4D341F]' },
+  { score: 4, label: 'Good', desc: 'Solid recall', bg: 'bg-[#D7CEFC]/65 dark:bg-[#332B59]' },
+  { score: 5, label: 'Easy', desc: 'Instant recall', bg: 'bg-[#C4F1DF]/70 dark:bg-[#194534]' },
 ]
 
 export function RevisionPage() {
@@ -71,10 +71,10 @@ export function RevisionPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-2xl font-semibold tracking-tight text-[#161514] dark:text-[#F5F2EE]">
             Intelligent Revision Scheduler
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-[#6E6A66] dark:text-[#A39D96]">
             Deterministic SM-2 spaced repetition intervals calibrated by recall quality and mastery.
           </p>
         </div>
@@ -98,7 +98,6 @@ export function RevisionPage() {
 
       {errorMsg && <AlertBanner variant="error" message={errorMsg} />}
 
-      {/* Bucket Tabs */}
       <div className="flex flex-wrap gap-2">
         {(['all', 'overdue', 'today', 'upcoming', 'completed'] as const).map((b) => {
           const count =
@@ -107,7 +106,7 @@ export function RevisionPage() {
             <Button
               key={b}
               size="sm"
-              variant={tab === b ? 'primary' : 'outline'}
+              variant={tab === b ? 'primary' : 'secondary'}
               onClick={() => setTab(b)}
             >
               {b.charAt(0).toUpperCase() + b.slice(1)} ({count})
@@ -126,15 +125,15 @@ export function RevisionPage() {
             description="Schedule a topic above or finish a practice session to automatically queue spaced repetition."
           />
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#EFE8E1] dark:divide-[#2C2824]">
             {filtered.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
                       {item.topic_name}
                     </span>
                     <Badge
@@ -151,7 +150,7 @@ export function RevisionPage() {
                       {item.bucket}
                     </Badge>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-[#6E6A66] dark:text-[#A39D96]">
                     Next review: {formatDateShort(item.next_review_at)} • Interval: {item.interval_days}d •
                     Ease factor: {item.ease_factor} • Reps: {item.repetition_count}
                   </p>
@@ -167,19 +166,18 @@ export function RevisionPage() {
         )}
       </Card>
 
-      {/* Recent Revision Logs */}
       {logs && logs.length > 0 && (
-        <Card className="p-5">
-          <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">
+        <Card className="bg-[#F5EFEA]/70 p-5 dark:bg-[#1C1A17]">
+          <h3 className="mb-3 text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
             Completed Revision History
           </h3>
-          <div className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
+          <div className="divide-y divide-[#E5DDD5] text-xs dark:divide-[#2C2824]">
             {logs.slice(0, 10).map((l) => (
-              <div key={l.id} className="flex items-center justify-between py-2">
-                <span className="font-medium text-slate-800 dark:text-slate-200">
+              <div key={l.id} className="flex items-center justify-between py-2.5">
+                <span className="font-medium text-[#161514] dark:text-[#F5F2EE]">
                   {l.topic_name}
                 </span>
-                <span className="text-slate-500">
+                <span className="text-[#6E6A66]">
                   Recall {l.recall_quality}/5 • Interval {l.previous_interval_days}d → {l.new_interval_days}d •{' '}
                   {formatDateShort(l.reviewed_at)}
                 </span>
@@ -196,9 +194,10 @@ export function RevisionPage() {
       >
         {reviewTarget && (
           <div className="space-y-4">
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-[#6E6A66] dark:text-[#A39D96]">
               Try explaining the core definitions, mechanisms, and edge cases of{' '}
-              <strong>{reviewTarget.topic_name}</strong> from memory, then rate your recall:
+              <strong className="text-[#161514] dark:text-[#F5F2EE]">{reviewTarget.topic_name}</strong>{' '}
+              from memory, then rate your recall:
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               {RECALL_OPTIONS.map((opt) => (
@@ -209,12 +208,12 @@ export function RevisionPage() {
                   onClick={() =>
                     reviewMutation.mutate({ id: reviewTarget.id, quality: opt.score })
                   }
-                  className="rounded-xl border border-slate-200 p-3 text-left hover:border-indigo-500 hover:bg-indigo-50/50 dark:border-slate-700 dark:hover:bg-indigo-950/30 cursor-pointer"
+                  className={`rounded-2xl p-3.5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer ${opt.bg}`}
                 >
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <p className="text-sm font-semibold text-[#161514] dark:text-white">
                     {opt.score} — {opt.label}
                   </p>
-                  <p className="text-xs text-slate-500">{opt.desc}</p>
+                  <p className="text-xs text-[#4C4844] dark:text-[#D8D2CA]">{opt.desc}</p>
                 </button>
               ))}
             </div>

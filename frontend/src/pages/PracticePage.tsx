@@ -102,21 +102,20 @@ export function PracticePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+        <h2 className="text-2xl font-semibold tracking-tight text-[#161514] dark:text-[#F5F2EE]">
           Practice & AI Evaluation
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <p className="text-sm text-[#6E6A66] dark:text-[#A39D96]">
           Generate custom questions from your study materials. Answers stay hidden until submission.
         </p>
       </div>
 
       {errorMsg && <AlertBanner variant="error" message={errorMsg} />}
 
-      {/* Configurator */}
-      <Card className="p-5">
+      <Card className="bg-[#F5EFEA]/75 p-5 dark:bg-[#1C1A17]">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="lg:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Topic (select syllabus topic or type custom)
             </label>
             <Input
@@ -133,7 +132,7 @@ export function PracticePage() {
           </div>
 
           <div>
-            <label htmlFor="practice-difficulty" className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label htmlFor="practice-difficulty" className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Difficulty
             </label>
             <Select
@@ -148,7 +147,7 @@ export function PracticePage() {
           </div>
 
           <div>
-            <label htmlFor="practice-qtype" className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label htmlFor="practice-qtype" className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Question Type
             </label>
             <Select id="practice-qtype" value={questionType} onChange={(e) => setQuestionType(e.target.value)}>
@@ -164,7 +163,7 @@ export function PracticePage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Questions (1–15)
             </label>
             <div className="flex gap-2">
@@ -188,15 +187,14 @@ export function PracticePage() {
         </div>
       </Card>
 
-      {/* Active Practice Session */}
       {activeSession && (
         <Card className="p-5">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#ECE5DE] pb-4 dark:border-[#2C2824]">
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              <h3 className="text-base font-bold text-[#161514] dark:text-[#F5F2EE]">
                 {activeSession.topic_name}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#6E6A66] dark:text-[#A39D96]">
                 {activeSession.difficulty.toUpperCase()} • {activeSession.total_questions} question(s) •{' '}
                 {activeSession.total_marks} total marks
               </p>
@@ -218,11 +216,11 @@ export function PracticePage() {
               return (
                 <div
                   key={q.id}
-                  className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"
+                  className="rounded-3xl border border-[#ECE5DE] bg-[#FCFBF9] p-4 dark:border-[#2C2824] dark:bg-[#121110]"
                 >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                      <span className="rounded-full bg-[#161514] px-2.5 py-0.5 text-xs font-bold text-white dark:bg-[#F5F2EE] dark:text-[#161514]">
                         Q{idx + 1}
                       </span>
                       <Badge variant="neutral">{q.question_type.replace('_', ' ')}</Badge>
@@ -231,12 +229,12 @@ export function PracticePage() {
                     {evalQ && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold">
                         {evalQ.is_correct ? (
-                          <span className="flex items-center gap-1 text-emerald-600">
+                          <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="h-4 w-4" />
                             {evalQ.earned_marks}/{evalQ.marks}
                           </span>
                         ) : (
-                          <span className="flex items-center gap-1 text-amber-600">
+                          <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
                             <XCircle className="h-4 w-4" />
                             {evalQ.earned_marks}/{evalQ.marks}
                           </span>
@@ -245,7 +243,7 @@ export function PracticePage() {
                     )}
                   </div>
 
-                  <p className="mb-3 text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <p className="mb-3 text-sm font-medium text-[#161514] dark:text-[#F5F2EE]">
                     {q.question_text}
                   </p>
 
@@ -254,10 +252,10 @@ export function PracticePage() {
                       {q.options_json.map((opt) => (
                         <label
                           key={opt}
-                          className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm cursor-pointer ${
+                          className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-sm cursor-pointer ${
                             currentAns === opt
-                              ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
-                              : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50'
+                              ? 'border-[#161514] bg-[#D7CEFC]/45 dark:border-[#D7CEFC] dark:bg-[#332B59]'
+                              : 'border-[#ECE5DE] bg-white hover:bg-[#F5EFEA]/60 dark:border-[#2C2824] dark:bg-[#1C1A17]'
                           }`}
                         >
                           <input
@@ -282,19 +280,19 @@ export function PracticePage() {
                   )}
 
                   {evalQ && (
-                    <div className="mt-4 space-y-2 rounded-lg bg-slate-50 p-3.5 text-xs dark:bg-slate-950">
+                    <div className="mt-4 space-y-2 rounded-2xl bg-[#F5EFEA] p-4 text-xs dark:bg-[#1C1A17]">
                       <p>
-                        <strong className="text-slate-800 dark:text-slate-200">Expected Answer: </strong>
+                        <strong>Expected Answer: </strong>
                         {evalQ.expected_answer}
                       </p>
-                      <p className="text-slate-600 dark:text-slate-400">
+                      <p className="text-[#4C4844] dark:text-[#D8D2CA]">
                         <strong>Explanation: </strong>
                         {evalQ.explanation}
                       </p>
                       {evalQ.evaluation_json && (
-                        <div className="grid gap-2 border-t border-slate-200 pt-2 dark:border-slate-800 sm:grid-cols-2">
+                        <div className="grid gap-2 border-t border-[#E5DDD5] pt-2 dark:border-[#2C2824] sm:grid-cols-2">
                           <div>
-                            <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            <p className="font-semibold text-emerald-800 dark:text-emerald-400">
                               What was correct
                             </p>
                             <ul className="list-disc pl-4">
@@ -307,7 +305,7 @@ export function PracticePage() {
                             </ul>
                           </div>
                           <div>
-                            <p className="font-semibold text-amber-700 dark:text-amber-400">
+                            <p className="font-semibold text-amber-800 dark:text-amber-400">
                               Missing / Improvements
                             </p>
                             <ul className="list-disc pl-4">
@@ -343,9 +341,8 @@ export function PracticePage() {
         </Card>
       )}
 
-      {/* Past Practice Sessions */}
       <Card className="p-5">
-        <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">
+        <h3 className="mb-3 text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
           Recent Practice Sessions
         </h3>
         {loadingHistory ? (
@@ -357,12 +354,12 @@ export function PracticePage() {
             description="Select a topic above and generate your first adaptive practice test."
           />
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#EFE8E1] dark:divide-[#2C2824]">
             {pastSessions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between py-2.5 text-sm">
+              <div key={s.id} className="flex items-center justify-between py-3 text-sm">
                 <div>
-                  <p className="font-medium text-slate-900 dark:text-slate-100">{s.topic_name}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="font-medium text-[#161514] dark:text-[#F5F2EE]">{s.topic_name}</p>
+                  <p className="text-xs text-[#6E6A66]">
                     {s.difficulty} • {s.total_questions} questions • {formatDateShort(s.created_at)}
                   </p>
                 </div>
@@ -372,7 +369,7 @@ export function PracticePage() {
                       ? `${s.earned_marks ?? 0}/${s.total_marks}`
                       : 'In Progress'}
                   </Badge>
-                  <Button size="sm" variant="outline" onClick={() => void openPastSession(s.id)}>
+                  <Button size="sm" variant="secondary" onClick={() => void openPastSession(s.id)}>
                     Open
                   </Button>
                 </div>

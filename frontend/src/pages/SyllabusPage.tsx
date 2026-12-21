@@ -133,16 +133,16 @@ export function SyllabusPage() {
           : 'subtopic'
 
     return (
-      <div key={node.id} className="space-y-1">
+      <div key={node.id} className="space-y-1.5">
         <div
-          className="group flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-white px-3 py-2.5 hover:border-indigo-200 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-800"
+          className="group flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#ECE5DE] bg-white px-3.5 py-2.5 hover:border-[#161514]/40 dark:border-[#2C2824] dark:bg-[#1C1A17]"
           style={{ marginLeft: `${depth * 20}px` }}
         >
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setExpanded((e) => ({ ...e, [node.id]: !isExpanded }))}
-              className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              className="rounded-full p-1 text-[#6E6A66] hover:bg-[#F5EFEA] dark:hover:bg-[#272420] cursor-pointer"
             >
               {hasChildren ? (
                 isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
@@ -155,12 +155,12 @@ export function SyllabusPage() {
               type="button"
               onClick={() => toggleMutation.mutate(node)}
               title={node.is_completed ? 'Mark incomplete' : 'Mark completed'}
-              className="text-indigo-600 dark:text-indigo-400 cursor-pointer"
+              className="cursor-pointer"
             >
               {node.is_completed ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               ) : (
-                <Circle className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+                <Circle className="h-4 w-4 text-[#C7BEB5] dark:text-[#57514B]" />
               )}
             </button>
 
@@ -169,8 +169,8 @@ export function SyllabusPage() {
                 <span
                   className={`text-sm font-medium ${
                     node.is_completed
-                      ? 'text-slate-400 line-through'
-                      : 'text-slate-900 dark:text-slate-100'
+                      ? 'text-[#9A948D] line-through'
+                      : 'text-[#161514] dark:text-[#F5F2EE]'
                   }`}
                 >
                   {node.title}
@@ -197,7 +197,7 @@ export function SyllabusPage() {
                 )}
               </div>
               {node.description && (
-                <p className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-0.5 line-clamp-1 text-xs text-[#6E6A66] dark:text-[#A39D96]">
                   {node.description}
                 </p>
               )}
@@ -207,7 +207,7 @@ export function SyllabusPage() {
           <div className="flex items-center gap-1">
             <Button
               size="sm"
-              variant="ghost"
+              variant="secondary"
               onClick={() => navigate(`/practice?topic=${encodeURIComponent(node.title)}`)}
             >
               Practice
@@ -235,7 +235,7 @@ export function SyllabusPage() {
               size="sm"
               variant="ghost"
               title="Delete"
-              className="text-red-500 hover:text-red-600"
+              className="text-[#D94854]"
               onClick={() => deleteMutation.mutate(node.id)}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -244,7 +244,7 @@ export function SyllabusPage() {
         </div>
 
         {hasChildren && isExpanded && (
-          <div className="space-y-1">{node.children.map((ch) => renderNode(ch, depth + 1))}</div>
+          <div className="space-y-1.5">{node.children.map((ch) => renderNode(ch, depth + 1))}</div>
         )}
       </div>
     )
@@ -254,16 +254,16 @@ export function SyllabusPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-2xl font-semibold tracking-tight text-[#161514] dark:text-[#F5F2EE]">
             My Syllabus
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-[#6E6A66] dark:text-[#A39D96]">
             Auto-extracted topic hierarchy linked to your uploaded documents, fully editable.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex items-center gap-1.5 rounded-full bg-[#F5EFEA] px-3 py-1.5 text-xs text-[#4C4844] dark:bg-[#1C1A17] dark:text-[#D8D2CA]">
             <input
               type="checkbox"
               checked={replaceExisting}
@@ -272,7 +272,7 @@ export function SyllabusPage() {
             />
             Replace existing
           </label>
-          <Button variant="outline" onClick={() => openCreateModal(null, 'subject')}>
+          <Button variant="secondary" onClick={() => openCreateModal(null, 'subject')}>
             <Plus className="h-4 w-4" />
             Add Subject
           </Button>
@@ -290,7 +290,7 @@ export function SyllabusPage() {
         />
       )}
 
-      <Card className="p-5">
+      <Card className="bg-[#F5EFEA]/65 p-5 dark:bg-[#1C1A17]/70">
         {isLoading ? (
           <div className="space-y-2">
             <Skeleton className="h-12" />
@@ -321,14 +321,14 @@ export function SyllabusPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Title
             </label>
             <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Dynamic Programming" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
                 Type
               </label>
               <Select
@@ -342,7 +342,7 @@ export function SyllabusPage() {
               </Select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
                 Est. Minutes
               </label>
               <Input
@@ -355,7 +355,7 @@ export function SyllabusPage() {
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-medium text-[#4C4844] dark:text-[#D8D2CA]">
               Notes / Description
             </label>
             <Textarea
@@ -366,7 +366,7 @@ export function SyllabusPage() {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setModalOpen(false)}>
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
             <Button

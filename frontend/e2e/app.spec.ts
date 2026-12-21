@@ -1,6 +1,20 @@
 import { expect, test } from '@playwright/test'
 
 test('full end-to-end Padhle-Beta student learning workflow', async ({ page }) => {
+  const consoleErrors: string[] = []
+  const pageErrors: string[] = []
+  const failedResponses: string[] = []
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+  page.on('pageerror', (err) => pageErrors.push(String(err)))
+  page.on('response', (res) => {
+    if (res.status() >= 400 && !res.url().includes('favicon')) {
+      failedResponses.push(`${res.status()} ${res.url()}`)
+    }
+  })
+
   const uniqueEmail = `e2e_${Date.now()}@example.com`
 
   // 1. Register a new account
@@ -12,9 +26,23 @@ test('full end-to-end Padhle-Beta student learning workflow', async ({ page }) =
 
   await expect(page).toHaveURL(/\/dashboard/)
   await expect(page.getByText(/Welcome back, E2E/i)).toBeVisible()
+  if (process.env.E2E_SCREENSHOT_PATH) {
+    await page.screenshot({ path: process.env.E2E_SCREENSHOT_PATH, fullPage: true })
+  }
 
-  // 2. Study Materials: paste notes
+  // 2. Study Materials: upload a real file AND paste notes
   await page.getByRole('link', { name: 'Study Materials' }).click()
+  const fileInput = page.locator('input[type="file"]')
+  await fileInput.setInputFiles({
+    name: 'paging_summary.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      'Virtual memory uses page tables and a Translation Lookaside Buffer (TLB) to map virtual pages to physical frames.'
+    ),
+  })
+  await page.getByRole('button', { name: /Upload & Process/i }).click()
+  await expect(page.getByText(/Uploaded & indexed "paging_summary"/i)).toBeVisible({ timeout: 30_000 })
+
   await page.getByRole('button', { name: /Paste Notes/i }).click()
   await page.getByPlaceholder(/Operating Systems/i).fill('Algorithms Notes')
   await page
@@ -28,8 +56,8 @@ test('full end-to-end Padhle-Beta student learning workflow', async ({ page }) =
   // 3. My Syllabus: generate from uploaded material
   await page.getByRole('link', { name: 'My Syllabus' }).click()
   await page.getByRole('button', { name: /Generate from Materials/i }).click()
-  await expect(page.getByText(/Generated \d+ syllabus nodes/i)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText('Algorithms Notes').first()).toBeVisible()
+  await expect(page.getByText(/Generated \d+ syllabus nodes/i)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Merge Sort/i).first()).toBeVisible()
 
   // 4. AI Tutor: ask grounded question and verify citations
   await page.getByRole('link', { name: 'AI Tutor' }).click()
@@ -79,4 +107,8 @@ test('full end-to-end Padhle-Beta student learning workflow', async ({ page }) =
   await expect(page.getByText(/Local AI & Infrastructure Status/i)).toBeVisible()
   await page.getByRole('button', { name: /Toggle theme/i }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
+
+  expect(consoleErrors).toEqual([])
+  expect(pageErrors).toEqual([])
+  expect(failedResponses).toEqual([])
 })

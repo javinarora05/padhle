@@ -4,6 +4,13 @@ import { BookOpen, Download, RotateCw } from 'lucide-react'
 import { AlertBanner, Badge, Button, Card, EmptyState, Skeleton } from '../components/ui'
 import { api } from '../services/api'
 
+const CARD_PASTELS = [
+  'bg-[#F4C9CE]/70 dark:bg-[#4B272D]',
+  'bg-[#F7D7BA]/75 dark:bg-[#4D341F]',
+  'bg-[#D7CEFC]/75 dark:bg-[#332B59]',
+  'bg-[#C4F1DF]/75 dark:bg-[#194534]',
+]
+
 export function ResourcesPage() {
   const [flipped, setFlipped] = useState<Record<string, boolean>>({})
   const [exporting, setExporting] = useState(false)
@@ -44,10 +51,10 @@ export function ResourcesPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-2xl font-semibold tracking-tight text-[#161514] dark:text-[#F5F2EE]">
             Study Resources & Active Recall Pack
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-[#6E6A66] dark:text-[#A39D96]">
             Flashcards distilled from your uploaded chunks, weak-topic cheat sheet, and Markdown export.
           </p>
         </div>
@@ -57,13 +64,12 @@ export function ResourcesPage() {
         </Button>
       </div>
 
-      {/* Flashcards */}
       <Card className="p-5">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          <h3 className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
             Active Recall Flashcards ({data.flashcards.length})
           </h3>
-          <span className="text-xs text-slate-500">Click any card to flip</span>
+          <span className="text-xs text-[#6E6A66]">Click any card to flip</span>
         </div>
 
         {data.flashcards.length === 0 ? (
@@ -74,25 +80,25 @@ export function ResourcesPage() {
           />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {data.flashcards.map((card) => {
+            {data.flashcards.map((card, idx) => {
               const isBack = Boolean(flipped[card.id])
               return (
                 <button
                   key={card.id}
                   type="button"
                   onClick={() => setFlipped((f) => ({ ...f, [card.id]: !isBack }))}
-                  className="flex min-h-40 flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition-colors hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/70 cursor-pointer"
+                  className={`flex min-h-44 flex-col justify-between rounded-[24px] p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer ${CARD_PASTELS[idx % CARD_PASTELS.length]}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge variant={isBack ? 'success' : 'indigo'}>
+                    <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-semibold text-[#161514] dark:bg-[#161514]/80 dark:text-[#F5F2EE]">
                       {isBack ? 'Answer' : 'Prompt'}
-                    </Badge>
-                    <RotateCw className="h-3.5 w-3.5 text-slate-400" />
+                    </span>
+                    <RotateCw className="h-3.5 w-3.5 text-[#4C4844] dark:text-[#D8D2CA]" />
                   </div>
-                  <p className="my-3 text-sm font-medium text-slate-800 dark:text-slate-200">
+                  <p className="my-3 text-sm font-medium text-[#161514] dark:text-[#F5F2EE]">
                     {isBack ? card.back : card.front}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[#4C4844] dark:text-[#D8D2CA]">
                     {card.document_title} • p.{card.page_number}
                   </p>
                 </button>
@@ -102,25 +108,24 @@ export function ResourcesPage() {
         )}
       </Card>
 
-      {/* Weak Topics Cheat Sheet */}
       {data.weak_topics_guide.length > 0 && (
-        <Card className="p-5">
-          <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">
+        <Card className="bg-[#F5EFEA]/70 p-5 dark:bg-[#1C1A17]">
+          <h3 className="mb-3 text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
             Targeted Weak-Topic Focus Sheet
           </h3>
           <div className="space-y-3">
             {data.weak_topics_guide.map((wt) => (
               <div
                 key={wt.topic_name}
-                className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-3.5 text-xs dark:border-amber-900/50 dark:bg-amber-950/20"
+                className="rounded-2xl bg-white p-4 text-xs dark:bg-[#121110]"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <span className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">
                     {wt.topic_name}
                   </span>
                   <Badge variant="warning">{wt.mastery_score}% mastery</Badge>
                 </div>
-                <p className="mt-1 text-slate-600 dark:text-slate-300">{wt.explanation}</p>
+                <p className="mt-1 text-[#4C4844] dark:text-[#D8D2CA]">{wt.explanation}</p>
               </div>
             ))}
           </div>

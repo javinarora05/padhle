@@ -16,20 +16,20 @@ export function Button({
 }: ButtonProps) {
   const variants = {
     primary:
-      'bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:ring-indigo-500 shadow-xs disabled:opacity-50',
+      'bg-[#161514] text-white hover:bg-[#2C2A28] focus-visible:ring-[#161514] dark:bg-[#F5F2EE] dark:text-[#161514] dark:hover:bg-[#E4DFD8] disabled:opacity-50',
     secondary:
-      'bg-slate-100 text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 disabled:opacity-50',
+      'bg-[#F5EFEA] text-[#161514] hover:bg-[#EAE1DA] dark:bg-[#272420] dark:text-[#F5F2EE] dark:hover:bg-[#332F2A] disabled:opacity-50',
     outline:
-      'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 disabled:opacity-50',
+      'border border-[#E6DFD8] bg-white text-[#161514] hover:bg-[#F5EFEA]/70 dark:border-[#332F2A] dark:bg-[#1C1A17] dark:text-[#F5F2EE] dark:hover:bg-[#272420] disabled:opacity-50',
     ghost:
-      'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white disabled:opacity-50',
+      'text-[#6E6A66] hover:bg-[#F5EFEA] hover:text-[#161514] dark:text-[#A39D96] dark:hover:bg-[#272420] dark:hover:text-[#F5F2EE] disabled:opacity-50',
     danger:
-      'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500 disabled:opacity-50',
+      'bg-[#D94854] text-white hover:bg-[#BF3742] focus-visible:ring-[#D94854] disabled:opacity-50',
   }
   const sizes = {
-    sm: 'h-8 px-3 text-xs rounded-lg gap-1.5',
-    md: 'h-9 px-4 text-sm rounded-lg gap-2',
-    lg: 'h-11 px-5 text-sm rounded-xl gap-2',
+    sm: 'h-8 px-3.5 text-xs rounded-full gap-1.5',
+    md: 'h-9 px-4 text-sm rounded-full gap-2',
+    lg: 'h-11 px-6 text-sm rounded-full gap-2',
   }
   return (
     <button
@@ -56,7 +56,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/90',
+        'rounded-3xl border border-[#ECE5DE] bg-white shadow-[0_2px_12px_rgba(22,21,20,0.03)] dark:border-[#2C2824] dark:bg-[#1C1A17]',
         className
       )}
     >
@@ -75,17 +75,17 @@ export function Badge({
   children: React.ReactNode
 }) {
   const styles = {
-    neutral: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-    indigo: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
-    violet: 'bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',
-    success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-    warning: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
-    danger: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300',
+    neutral: 'bg-[#F5EFEA] text-[#4C4844] dark:bg-[#2A2622] dark:text-[#D8D2CA]',
+    indigo: 'bg-[#D7CEFC]/70 text-[#2E2363] dark:bg-[#382F63] dark:text-[#DFD8FF]',
+    violet: 'bg-[#F7D7BA]/80 text-[#5C3412] dark:bg-[#4F3721] dark:text-[#FBE4CE]',
+    success: 'bg-[#C4F1DF]/80 text-[#124B34] dark:bg-[#184635] dark:text-[#C4F1DF]',
+    warning: 'bg-[#FDE8B4] text-[#5C410A] dark:bg-[#4A3814] dark:text-[#FDE8B4]',
+    danger: 'bg-[#F4C9CE]/85 text-[#661D25] dark:bg-[#522329] dark:text-[#F7CDD2]',
   }
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
         styles[variant],
         className
       )}
@@ -102,7 +102,7 @@ export function Input({
   return (
     <input
       className={cn(
-        'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500',
+        'w-full rounded-2xl border border-[#E5DDD5] bg-white px-3.5 py-2.5 text-sm text-[#161514] placeholder:text-[#9A948D] focus:border-[#161514] focus:outline-none focus:ring-2 focus:ring-[#161514]/10 dark:border-[#332F2A] dark:bg-[#121110] dark:text-[#F5F2EE] dark:placeholder:text-[#78726B] dark:focus:border-[#D7CEFC]',
         className
       )}
       {...props}
@@ -117,7 +117,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500',
+        'w-full rounded-2xl border border-[#E5DDD5] bg-white px-3.5 py-2.5 text-sm text-[#161514] placeholder:text-[#9A948D] focus:border-[#161514] focus:outline-none focus:ring-2 focus:ring-[#161514]/10 dark:border-[#332F2A] dark:bg-[#121110] dark:text-[#F5F2EE] dark:placeholder:text-[#78726B] dark:focus:border-[#D7CEFC]',
         className
       )}
       {...props}
@@ -133,7 +133,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100',
+        'w-full rounded-2xl border border-[#E5DDD5] bg-white px-3.5 py-2.5 text-sm text-[#161514] focus:border-[#161514] focus:outline-none focus:ring-2 focus:ring-[#161514]/10 dark:border-[#332F2A] dark:bg-[#121110] dark:text-[#F5F2EE]',
         className
       )}
       {...props}
@@ -155,16 +155,17 @@ export function AlertBanner({
   action?: React.ReactNode
 }) {
   const styles = {
-    info: 'border-indigo-200 bg-indigo-50/70 text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200',
+    info: 'border-[#D7CEFC] bg-[#D7CEFC]/35 text-[#221A4A] dark:border-[#3E356B] dark:bg-[#241F3D] dark:text-[#E7E2FF]',
     success:
-      'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200',
+      'border-[#A8E6CE] bg-[#C4F1DF]/45 text-[#11422E] dark:border-[#225441] dark:bg-[#17362A] dark:text-[#C4F1DF]',
     warning:
-      'border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200',
-    error: 'border-red-200 bg-red-50/70 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200',
+      'border-[#F4C89E] bg-[#F7D7BA]/50 text-[#522D0D] dark:border-[#5C3D21] dark:bg-[#382617] dark:text-[#F7D7BA]',
+    error:
+      'border-[#EBB2B9] bg-[#F4C9CE]/50 text-[#5E1A22] dark:border-[#632930] dark:bg-[#3D1D21] dark:text-[#F7CDD2]',
   }
   const Icon = variant === 'success' ? CheckCircle2 : variant === 'info' ? Info : AlertCircle
   return (
-    <div className={cn('flex items-start justify-between gap-3 rounded-xl border p-3.5 text-sm', styles[variant])}>
+    <div className={cn('flex items-start justify-between gap-3 rounded-2xl border p-4 text-sm', styles[variant])}>
       <div className="flex items-start gap-2.5">
         <Icon className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
@@ -189,19 +190,19 @@ export function EmptyState({
   action?: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-12 text-center dark:border-slate-800 dark:bg-slate-900/40">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+    <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#DED5CC] bg-[#F5EFEA]/45 px-6 py-12 text-center dark:border-[#332F2A] dark:bg-[#1C1A17]/60">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#161514] shadow-xs dark:bg-[#272420] dark:text-[#F5F2EE]">
         {icon}
       </div>
-      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
-      <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">{description}</p>
+      <h3 className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">{title}</h3>
+      <p className="mt-1 max-w-md text-xs text-[#6E6A66] dark:text-[#A39D96]">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   )
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-lg bg-slate-200/80 dark:bg-slate-800', className)} />
+  return <div className={cn('animate-pulse rounded-3xl bg-[#EDE6DF] dark:bg-[#272420]', className)} />
 }
 
 export function Modal({
@@ -217,14 +218,14 @@ export function Modal({
 }) {
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161514]/55 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg rounded-3xl border border-[#ECE5DE] bg-[#FCFBF9] p-6 shadow-xl dark:border-[#2C2824] dark:bg-[#1C1A17]">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
+          <h3 className="text-base font-semibold text-[#161514] dark:text-[#F5F2EE]">{title}</h3>
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 cursor-pointer"
+            className="rounded-full bg-[#F5EFEA] p-1.5 text-[#6E6A66] hover:text-[#161514] dark:bg-[#272420] dark:text-[#A39D96] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>

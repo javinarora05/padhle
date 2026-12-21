@@ -114,10 +114,9 @@ export function TutorPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-4">
-      {/* Sessions Sidebar */}
-      <Card className="flex flex-col p-4 lg:col-span-1">
+      <Card className="flex flex-col bg-[#F5EFEA] p-4 dark:bg-[#1C1A17] lg:col-span-1">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Study Sessions</h2>
+          <h2 className="text-sm font-semibold text-[#161514] dark:text-[#F5F2EE]">Study Sessions</h2>
           <Button size="sm" variant="outline" onClick={() => createSessionMutation.mutate()}>
             <MessageSquarePlus className="h-3.5 w-3.5" />
             New
@@ -128,17 +127,17 @@ export function TutorPage() {
           {loadingSessions ? (
             <Skeleton className="h-24" />
           ) : !sessions || sessions.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
+            <p className="py-6 text-center text-xs text-[#6E6A66]">
               Ask a question to start your first grounded tutoring session.
             </p>
           ) : (
             sessions.map((s) => (
               <div
                 key={s.id}
-                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs cursor-pointer ${
+                className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs cursor-pointer ${
                   activeSessionId === s.id
-                    ? 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    ? 'bg-[#161514] font-semibold text-white dark:bg-[#F5F2EE] dark:text-[#161514]'
+                    : 'bg-white/75 text-[#4C4844] hover:bg-white dark:bg-[#24211D] dark:text-[#D8D2CA]'
                 }`}
                 onClick={() => setActiveSessionId(s.id)}
               >
@@ -150,7 +149,7 @@ export function TutorPage() {
                     e.stopPropagation()
                     deleteSessionMutation.mutate(s.id)
                   }}
-                  className="text-slate-400 hover:text-red-500"
+                  className="opacity-70 hover:text-[#D94854]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -160,18 +159,16 @@ export function TutorPage() {
         </div>
       </Card>
 
-      {/* Main Chat Area */}
       <div className="flex flex-col space-y-4 lg:col-span-3">
-        {/* Controls */}
-        <Card className="p-4">
+        <Card className="bg-[#F5EFEA]/70 p-4 dark:bg-[#1C1A17]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">Difficulty</label>
+                <label className="mb-1 block text-[11px] font-medium text-[#6E6A66]">Difficulty</label>
                 <Select
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
-                  className="h-8 py-1 text-xs"
+                  className="h-9 py-1 text-xs"
                 >
                   <option value="beginner">Beginner</option>
                   <option value="intermediate">Intermediate</option>
@@ -180,11 +177,11 @@ export function TutorPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">Scope Document</label>
+                <label className="mb-1 block text-[11px] font-medium text-[#6E6A66]">Scope Document</label>
                 <Select
                   value={selectedDocId}
                   onChange={(e) => setSelectedDocId(e.target.value)}
-                  className="h-8 py-1 text-xs"
+                  className="h-9 py-1 text-xs"
                 >
                   <option value="">All My Materials</option>
                   {(docs || [])
@@ -197,7 +194,7 @@ export function TutorPage() {
                 </Select>
               </div>
 
-              <label className="mt-4 flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+              <label className="mt-4 flex items-center gap-1.5 text-xs text-[#4C4844] dark:text-[#D8D2CA]">
                 <input
                   type="checkbox"
                   checked={stepByStep}
@@ -205,7 +202,7 @@ export function TutorPage() {
                 />
                 Step-by-step
               </label>
-              <label className="mt-4 flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+              <label className="mt-4 flex items-center gap-1.5 text-xs text-[#4C4844] dark:text-[#D8D2CA]">
                 <input
                   type="checkbox"
                   checked={includeExamples}
@@ -224,7 +221,6 @@ export function TutorPage() {
 
         {errorMsg && <AlertBanner variant="error" message={errorMsg} />}
 
-        {/* Messages */}
         <Card className="flex min-h-[420px] flex-1 flex-col justify-between p-5">
           <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
             {loadingDetail ? (
@@ -244,10 +240,10 @@ export function TutorPage() {
                   }`}
                 >
                   <div
-                    className={`max-w-3xl rounded-2xl px-4 py-3 text-sm ${
+                    className={`max-w-3xl rounded-3xl px-4 py-3 text-sm ${
                       msg.role === 'user'
-                        ? 'bg-indigo-600 text-white'
-                        : 'border border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200'
+                        ? 'bg-[#161514] text-white dark:bg-[#F5F2EE] dark:text-[#161514]'
+                        : 'border border-[#ECE5DE] bg-[#F5EFEA]/70 text-[#161514] dark:border-[#2C2824] dark:bg-[#121110] dark:text-[#F5F2EE]'
                     }`}
                   >
                     {msg.role === 'assistant' && (
@@ -264,15 +260,15 @@ export function TutorPage() {
                           {(msg.grounding_status || 'grounded').replace(/_/g, ' ')}
                         </Badge>
                         {msg.model_used && (
-                          <span className="text-[11px] text-slate-400">via {msg.model_used}</span>
+                          <span className="text-[11px] text-[#6E6A66]">via {msg.model_used}</span>
                         )}
                       </div>
                     )}
                     <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
 
                     {msg.citations_json && msg.citations_json.length > 0 && (
-                      <div className="mt-3 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
-                        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <div className="mt-3 border-t border-[#E5DDD5] pt-2.5 dark:border-[#2C2824]">
+                        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6E6A66]">
                           Verified Source Citations
                         </p>
                         <div className="flex flex-wrap gap-1.5">
@@ -281,7 +277,7 @@ export function TutorPage() {
                               key={`${c.chunk_id}-${idx}`}
                               type="button"
                               onClick={() => setSelectedCitation(c)}
-                              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-slate-900 dark:text-indigo-300 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-medium text-[#161514] shadow-xs hover:bg-[#D7CEFC]/50 dark:bg-[#24211D] dark:text-[#F5F2EE] cursor-pointer"
                             >
                               <BookOpen className="h-3 w-3" />
                               {c.document_title} (p.{c.page_number ?? 1}) •{' '}
@@ -298,8 +294,8 @@ export function TutorPage() {
           </div>
 
           {selectedCitation && (
-            <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs dark:border-indigo-900 dark:bg-indigo-950/30">
-              <div className="mb-1 flex items-center justify-between font-semibold text-indigo-800 dark:text-indigo-300">
+            <div className="mt-4 rounded-2xl border border-[#D7CEFC] bg-[#D7CEFC]/30 p-3.5 text-xs dark:border-[#3E356B] dark:bg-[#241F3D]">
+              <div className="mb-1 flex items-center justify-between font-semibold text-[#221A4A] dark:text-[#E7E2FF]">
                 <span>
                   Citation Excerpt: {selectedCitation.document_title} (Page{' '}
                   {selectedCitation.page_number ?? 1})
@@ -307,16 +303,16 @@ export function TutorPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedCitation(null)}
-                  className="text-indigo-600 underline cursor-pointer"
+                  className="underline cursor-pointer"
                 >
                   Close
                 </button>
               </div>
-              <p className="text-slate-700 dark:text-slate-300">{selectedCitation.excerpt}</p>
+              <p className="text-[#4C4844] dark:text-[#D8D2CA]">{selectedCitation.excerpt}</p>
             </div>
           )}
 
-          <form onSubmit={handleSend} className="mt-4 flex gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <form onSubmit={handleSend} className="mt-4 flex gap-2 border-t border-[#ECE5DE] pt-4 dark:border-[#2C2824]">
             <Input
               placeholder="Ask your tutor a question grounded in your study materials..."
               value={question}
