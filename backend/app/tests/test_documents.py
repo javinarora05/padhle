@@ -1,6 +1,10 @@
+import io
+
 import pymupdf
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
 
+from app.services.document_processor import is_ocr_available
 from app.services.vector_store import get_vector_store
 from app.tests.conftest import auth_headers
 
@@ -94,3 +98,33 @@ def test_notes_pdf_upload_validation_and_deletion(client: TestClient):
     del_txt = client.delete(f"/api/documents/{res_txt.json()['id']}", headers=headers)
     assert del_txt.status_code == 204
     assert get_vector_store().count_for_user(user_id) == 0
+
+
+def test_image_ocr_upload_when_tesseract_installed(client: TestClient):
+    if not is_ocr_available():
+        return
+    headers = auth_headers(client, "ocr@example.com")
+
+    img = Image.new("RGB", (800, 220), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("arial.ttf", 36)
+    except OSError:
+        font = ImageFont.load_default()
+    draw.text((40, 80), "DYNAMIC PROGRAMMING MEMOIZATION", fill=(0, 0, 0), font=font)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    res = client.post(
+        "/api/documents/upload",
+        headers=headers,
+        files={"file": ("dp_scan.png", buf.getvalue(), "image/png")},
+    )
+    assert res.status_code == 201, res.text
+    doc = res.json()
+    assert doc["status"] == "completed"
+    assert doc["source_type"] == "image"
+    assert doc["metadata_json"]["ocr_used"] is True
+    detail = client.get(f"/api/documents/{doc['id']}", headers=headers).json()
+    assert "DYNAMIC" in detail["raw_text_preview"].upper()

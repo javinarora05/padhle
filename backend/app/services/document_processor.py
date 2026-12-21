@@ -27,17 +27,33 @@ ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt", ".md"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
-def is_ocr_available() -> bool:
+def _find_tesseract_cmd() -> str | None:
     if settings.TESSERACT_CMD and Path(settings.TESSERACT_CMD).exists():
-        return True
-    return shutil.which("tesseract") is not None
+        return settings.TESSERACT_CMD
+    on_path = shutil.which("tesseract")
+    if on_path:
+        return on_path
+    common_windows_paths = [
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+        Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+        Path.home() / "AppData" / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+    ]
+    for candidate in common_windows_paths:
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def is_ocr_available() -> bool:
+    return _find_tesseract_cmd() is not None
 
 
 def _configure_pytesseract():
     import pytesseract
 
-    if settings.TESSERACT_CMD:
-        pytesseract.pytesseract.tesseract_cmd = settings.TESSERACT_CMD
+    cmd = _find_tesseract_cmd()
+    if cmd:
+        pytesseract.pytesseract.tesseract_cmd = cmd
     return pytesseract
 
 
